@@ -159,11 +159,12 @@ export class GeminiClient {
     const raw = await res.text();
     let json = null;
     try { json = raw ? JSON.parse(raw) : null; } catch (_) { /* respuesta no JSON */ }
+    json = unwrap(json);
 
     if (!res.ok) {
       const err = (json && json.error) || {};
       const detail = (err.details || []).find((d) => d && d.reason) || {};
-      const code = detail.reason || err.status || '';
+      const code = detail.reason || err.status || (json && json.status) || '';
       throw new ApiError(err.message || ('Error ' + res.status), {
         status: res.status,
         code: code,
@@ -228,6 +229,7 @@ export class GeminiClient {
     const raw = await res.text();
     let json = null;
     try { json = raw ? JSON.parse(raw) : null; } catch (_) {}
+    json = unwrap(json);
     if (!res.ok) {
       const err = (json && json.error) || {};
       throw new ApiError(err.message || ('Error ' + res.status), { status: res.status, code: err.status || '', raw: raw.slice(0, 400) });
@@ -237,6 +239,12 @@ export class GeminiClient {
 }
 
 // ---------- lectura de respuestas ----------
+
+// La API a veces contesta con un arreglo de un solo elemento: nos quedamos con ese.
+export function unwrap(json) {
+  if (Array.isArray(json)) return json[0] || {};
+  return json || {};
+}
 
 export function extractText(json) {
   const out = [];
