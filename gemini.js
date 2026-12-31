@@ -32,6 +32,7 @@ export function classify(error) {
   const text = String((error && (error.raw || error.message)) || '').toLowerCase();
 
   if (code === 'TIMEOUT') return 'timeout';
+  if (code === 'NETWORK') return 'network';
   if (code === 'API_KEY_INVALID' || /api key not valid|api key expired/.test(text)) return 'key';
   if (status === 403 || code === 'PERMISSION_DENIED' || code === 'SERVICE_DISABLED') return 'perm';
   if (status === 429 || code === 'RESOURCE_EXHAUSTED') {
@@ -46,7 +47,7 @@ export function classify(error) {
 
 function isWorthRetrying(error) {
   const kind = classify(error);
-  return kind === 'quota-minute' || kind === 'overload';
+  return kind === 'quota-minute' || kind === 'overload' || kind === 'network';
 }
 
 function isWorthAnotherModel(error) {
@@ -316,6 +317,34 @@ export class GeminiClient {
       voice = { ok: false, model: null, error: error };
     }
     return { ok: true, model: model, text: text, voice: voice };
+  }
+
+  // Prueba de conexión: no gasta cuota, solo pregunta si Google contesta.
+  async ping() {
+    const empezar = Date.now();
+    if (!this.apiKey) return { ok: false, kind: 'nokey', ms: 0, detail: 'falta la clave' };
+    let res;
+    try {
+      res = await fetch(this.config.apiBase + '/models?pageSize=1', {
+        headers: { 'x-goog-api-key': this.apiKey }
+      });
+    } catch (error) {
+      const sinRed = (typeof navigator !== 'undefined' && navigator.onLine === false);
+      return { ok: false, kind: sinRed ? 'offline' : 'network', ms: Date.now() - empezar, detail: String((error && error.message) || error).slice(0, 120) };
+    }
+    const ms = Date.now() - empezar;
+    const raw = await res.text();
+    let json = null;
+    try { json = JSON.parse(raw); } catch (_) {}
+    const err = (json && json.error) || {};
+    return {
+      ok: res.ok,
+      kind: res.ok ? 'ok' : (res.status === 400 || res.status === 403 ? 'key' : 'http'),
+      status: res.status,
+      code: err.status || '',
+      ms,
+      detail: String(err.message || '').slice(0, 140)
+    };
   }
 
   // ---------- por dentro ----------

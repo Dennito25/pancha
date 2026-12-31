@@ -83,6 +83,8 @@ export class UI {
       keyShow: byId('keyShow'),
       keySave: byId('keySave'),
       keyTest: byId('keyTest'),
+      pingBtn: byId('pingBtn'),
+      pingMsg: byId('pingMsg'),
       keyMsg: byId('keyMsg'),
       clearChat: byId('clearChat'),
       closeSettings: byId('closeSettings'),
@@ -218,6 +220,10 @@ export class UI {
 
     this.el.keySave.addEventListener('click', () => this.#saveKeyFromSheet());
     this.el.keyTest.addEventListener('click', () => this.#testKeyFromSheet());
+    if (this.el.pingBtn) this.el.pingBtn.addEventListener('click', () => this.#pingConnection());
+    window.addEventListener('offline', () => this.#setStatus('El equipo se quedó sin internet. Revisa el wifi o los datos.', true));
+    window.addEventListener('online', () => this.#setStatus('Volvió el internet.'));
+
     this.el.keyShow.addEventListener('click', () => {
       const showing = this.el.keyInput.type === 'text';
       this.el.keyInput.type = showing ? 'password' : 'text';
@@ -1735,6 +1741,40 @@ export class UI {
     }
   }
 
+  async #pingConnection() {
+    const decir = (text, kind) => {
+      if (!this.el.pingMsg) return;
+      this.el.pingMsg.textContent = text;
+      this.el.pingMsg.className = 'keyMsg' + (kind ? ' ' + kind : '');
+    };
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      decir('El equipo está sin internet ahora mismo. Revisa el wifi o los datos.', 'bad');
+      return;
+    }
+    decir('Probando…', '');
+    if (this.el.pingBtn) this.el.pingBtn.disabled = true;
+    try {
+      const r = await this.gemini.ping();
+      if (r.ok) {
+        decir('Todo bien: el equipo tiene internet y Google contestó en ' + r.ms + ' ms. Si la app igual falla, el problema es la clave o la cuota: toca Probar la clave.', 'ok');
+      } else if (r.kind === 'nokey') {
+        decir('Primero guarda la clave de Google AI Studio.', 'bad');
+      } else if (r.kind === 'offline') {
+        decir('El equipo está sin internet ahora mismo. Revisa el wifi o los datos.', 'bad');
+      } else if (r.kind === 'network') {
+        decir('El equipo dice tener internet, pero no llegué a Google. Puede ser el wifi, los datos o un filtro del equipo. Detalle: ' + (r.detail || 'sin detalle'), 'bad');
+      } else if (r.kind === 'key') {
+        decir('Llegué a Google, pero rechazó la clave (HTTP ' + r.status + '). Revísala en AI Studio.', 'bad');
+      } else {
+        decir('Llegué a Google, pero contestó HTTP ' + (r.status || '?') + '. ' + (r.detail || ''), 'bad');
+      }
+    } catch (error) {
+      decir('No pude probar la conexión: ' + String((error && error.message) || error).slice(0, 100), 'bad');
+    } finally {
+      if (this.el.pingBtn) this.el.pingBtn.disabled = false;
+    }
+  }
+
   #keyMessage(text, kind) {
     this.el.keyMsg.textContent = text || '';
     this.el.keyMsg.className = 'keyMsg' + (kind ? ' ' + kind : '');
@@ -1847,7 +1887,12 @@ function friendlyError(error) {
   }
   if (kind === 'quota-minute') return 'Google me pidió esperar un momento. Dale de nuevo en un ratito, ya casi vuelve.';
   if (kind === 'overload') return 'Google está medio caído ahora. Prueba en un rato.';
-  if (code === 'NETWORK') return 'No pude conectarme. Revisa tus datos o el wifi y prueba de nuevo.';
+  if (code === 'NETWORK') {
+    const sinRed = typeof navigator !== 'undefined' && navigator.onLine === false;
+    return sinRed
+      ? 'El equipo está sin internet. Revisa el wifi o los datos y prueba de nuevo.'
+      : 'El equipo tiene internet, pero no llegué a Google. Prueba de nuevo; si sigue igual, toca Probar la conexión en Configuración.';
+  }
   if (status === 400) return 'No me salió el pedido a Google. Prueba otra vez.';
   return 'Algo salió mal. Prueba otra vez.';
 }
