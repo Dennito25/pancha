@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101418" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f2ea" media="(prefers-color-scheme: light)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Asistente de voz">
+<title>Pancha</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot" id="statusDot" aria-hidden="true"></span>
+      <h1 id="assistantName">Pancha</h1>
+    </div>
+    <div class="topActions">
+      <button id="themeBtn" class="iconBtn" type="button" aria-label="Cambiar entre modo día y modo noche">◐</button>
+      <button id="settingsBtn" class="iconBtn" type="button" aria-label="Configuración">⚙</button>
+    </div>
+  </header>
+
+  <main id="log" class="log" aria-live="polite">
+    <div class="empty" id="emptyState">
+      <p class="emptyTitle">Hola, soy <span id="emptyName">Pancha</span>.</p>
+      <p class="emptyText">Aprieta el micrófono y cuéntame cómo estás.</p>
+    </div>
+  </main>
+
+  <p id="status" class="status" role="status">Toca el micrófono y habla.</p>
+
+  <div id="textRow" class="textRow" hidden>
+    <input id="textInput" type="text" placeholder="Escribe y aprieta enviar" autocomplete="off" enterkeyhint="send">
+    <button id="textSend" class="sendBtn" type="button">Enviar</button>
+  </div>
+
+  <footer class="controls">
+    <button id="replayBtn" class="sideBtn" type="button" aria-label="Repetir la respuesta">
+      <span class="glyph" aria-hidden="true">↺</span><span class="lbl">Repetir</span>
+    </button>
+    <button id="micBtn" class="micBtn" type="button" aria-label="Hablar">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M12 15a3.5 3.5 0 0 0 3.5-3.5V6a3.5 3.5 0 1 0-7 0v5.5A3.5 3.5 0 0 0 12 15Z"/>
+        <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <path d="M12 18v3.2M8.6 21.2h6.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    </button>
+    <button id="pauseBtn" class="sideBtn" type="button" aria-label="Pausar la respuesta">
+      <span class="glyph" aria-hidden="true">❙❙</span><span class="lbl">Pausar</span>
+    </button>
+  </footer>
+
+  <button id="typeBtn" class="typeBtn" type="button">Escribir en vez de hablar</button>
+</div>
+
+<section id="settings" class="sheet" hidden aria-label="Configuración">
+  <div class="sheetInner">
+    <h2>Configuración</h2>
+
+    <label for="keyInput">Clave de Google AI Studio</label>
+    <div class="keyRow">
+      <input id="keyInput" type="password" placeholder="Pega tu clave aquí" autocomplete="off" spellcheck="false">
+      <button id="keyShow" type="button" class="miniBtn">Ver</button>
+    </div>
+    <p class="hint">Queda guardada solo en este teléfono. No va a la página ni a ningún servidor nuestro.</p>
+    <div class="sheetActions">
+      <button id="keySave" type="button" class="primaryBtn">Guardar clave</button>
+      <button id="keyTest" type="button" class="ghostBtn">Probar la clave</button>
+    </div>
+    <p id="keyMsg" class="keyMsg"></p>
+
+    <p class="hint">Para conseguir una clave gratis: <strong>aistudio.google.com/apikey</strong></p>
+
+    <hr>
+    <div class="sheetActions">
+      <button id="clearChat" type="button" class="ghostBtn">Borrar la conversación</button>
+      <button id="closeSettings" type="button" class="primaryBtn">Listo</button>
+    </div>
+    <p class="hint small">Asistente: <strong id="nameInSettings">Pancha</strong> · voz Sulafat · etapa 1: conversación por voz</p>
+  </div>
+</section>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>

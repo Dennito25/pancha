@@ -1,0 +1,362 @@
+// gemini.js — el motor que habla con la API de Gemini.
+// Dos cosas: entender lo que él dice (audio o texto) y generar la voz de la respuesta.
+
+export class ApiError extends Error {
+  constructor(message, { status = 0, code = '', raw = '' } = {}) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.raw = raw;
+  }
+}
+
+const NETWORK_MSG = 'No pude conectarme. Revisa tus datos o el wifi y prueba de nuevo.';
+
+export class GeminiClient {
+  constructor(config) {
+    this.config = config;
+    this.apiKey = '';
+  }
+
+  setApiKey(key) {
+    this.apiKey = (key || '').trim();
+  }
+
+  // ---------- conversación ----------
+
+  /**
+   * Le manda lo que él dijo (audio en base64 o texto) y devuelve la respuesta escrita.
+   * @returns {Promise<{text: string, interactionId: string|null, model: string}>}
+   */
+  async ask({ audioBase64 = '', text = '', previousInteractionId = null, signal = null } = {}) {
+    if (!this.apiKey) throw new ApiError('Falta la clave de Google AI Studio.', { code: 'NO_KEY' });
+
+    const input = [];
+    if (audioBase64) {
+      input.push({ type: 'text', text: 'Escucha el audio y respóndeme como en una conversación.' });
+      input.push({ type: 'audio', data: audioBase64, mime_type: 'audio/wav' });
+    } else {
+      input.push({ type: 'text', text: text });
+    }
+
+    let lastError = null;
+    for (const model of this.config.chatModels) {
+      const body = {
+        model: model,
+        input: input,
+        system_instruction: this.config.systemPrompt,
+        generation_config: { max_output_tokens: 800, thinking_level: 'low' }
+      };
+      if (previousInteractionId) body.previous_interaction_id = previousInteractionId;
+
+      try {
+        const json = await this.#post('/interactions', body, signal);
+        const reply = extractText(json);
+        if (!reply) throw new ApiError('La respuesta vino vacía.', { code: 'EMPTY' });
+        return { text: trimReply(reply, this.config.maxReplyChars), interactionId: json.id || null, model: model };
+      } catch (error) {
+        lastError = error;
+        if (!isModelProblem(error)) break;
+      }
+    }
+
+    // Último recurso: la forma antigua de la API, por si la nueva no está disponible.
+    if (isModelProblem(lastError) || lastError?.code === 'EMPTY') {
+      const legacy = await this.#askLegacy(input, signal);
+      if (legacy) return legacy;
+    }
+    throw lastError || new ApiError('No pude obtener respuesta.', { code: 'UNKNOWN' });
+  }
+
+  // ---------- voz ----------
+
+  /**
+   * Convierte un texto en audio (voz femenina).
+   * @returns {Promise<{blob: Blob, model: string}>}
+   */
+  async speak(text, { signal = null } = {}) {
+    if (!this.apiKey) throw new ApiError('Falta la clave de Google AI Studio.', { code: 'NO_KEY' });
+    const clean = String(text || '').trim();
+    if (!clean) throw new ApiError('No hay texto para leer.', { code: 'EMPTY' });
+
+    let lastError = null;
+    for (const model of this.config.ttsModels) {
+      // Primer intento: la forma completa que documenta Google (con estilo y idioma).
+      try {
+        const json = await this.#post('/interactions', {
+          model: model,
+          input: [{
+            type: 'user_input',
+            content: [{
+              type: 'text',
+              text: clean,
+              annotations: [{ type: 'speech_metadata', style: 'cercana, alegre y conversacional' }]
+            }]
+          }],
+          response_format: { type: 'audio' },
+          generation_config: {
+            speech_config: [{ voice: this.config.voice, language: this.config.voiceLanguage }]
+          }
+        }, signal);
+        const audio = extractAudio(json);
+        if (audio) return { blob: audio, model: model };
+        throw new ApiError('La voz vino vacía.', { code: 'EMPTY' });
+      } catch (error) {
+        lastError = error;
+        if (!isModelProblem(error) && error.code !== 'EMPTY') break;
+      }
+
+      // Segundo intento: la forma simple, sin estilo ni idioma.
+      try {
+        const json = await this.#post('/interactions', {
+          model: model,
+          input: clean,
+          response_format: { type: 'audio' },
+          generation_config: { speech_config: [{ voice: this.config.voice }] }
+        }, signal);
+        const audio = extractAudio(json);
+        if (audio) return { blob: audio, model: model };
+      } catch (error) {
+        lastError = error;
+        if (!isModelProblem(error)) break;
+      }
+    }
+
+    const legacy = await this.#speakLegacy(clean, signal);
+    if (legacy) return legacy;
+    throw lastError || new ApiError('No pude generar la voz.', { code: 'UNKNOWN' });
+  }
+
+  // ---------- probar la clave ----------
+
+  async testKey() {
+    const model = this.config.chatModels[0];
+    const json = await this.#post('/interactions', {
+      model: model,
+      input: 'Responde solo: listo'
+    }, null);
+    const text = extractText(json);
+    return { ok: true, model: model, text: text };
+  }
+
+  // ---------- por dentro ----------
+
+  async #post(path, body, signal) {
+    let res;
+    try {
+      res = await fetch(this.config.apiBase + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey },
+        body: JSON.stringify(body),
+        signal: signal || undefined
+      });
+    } catch (error) {
+      if (error && error.name === 'AbortError') throw error;
+      throw new ApiError(NETWORK_MSG, { code: 'NETWORK', raw: String(error && error.message) });
+    }
+
+    const raw = await res.text();
+    let json = null;
+    try { json = raw ? JSON.parse(raw) : null; } catch (_) { /* respuesta no JSON */ }
+
+    if (!res.ok) {
+      const err = (json && json.error) || {};
+      const detail = (err.details || []).find((d) => d && d.reason) || {};
+      const code = detail.reason || err.status || '';
+      throw new ApiError(err.message || ('Error ' + res.status), {
+        status: res.status,
+        code: code,
+        raw: raw.slice(0, 600)
+      });
+    }
+    if (json && json.status && json.status !== 'completed' && json.status !== 'incomplete') {
+      throw new ApiError('La respuesta quedó a medias.', { code: String(json.status), raw: raw.slice(0, 600) });
+    }
+    return json || {};
+  }
+
+  // Forma antigua (generateContent). Solo se usa si la nueva falla por modelo.
+  async #askLegacy(input, signal) {
+    const models = ['gemini-2.5-flash'];
+    for (const model of models) {
+      try {
+        const parts = input.map((item) => {
+          if (item.type === 'audio') return { inline_data: { mime_type: item.mime_type, data: item.data } };
+          return { text: item.text };
+        });
+        const json = await this.#postLegacy('/models/' + model + ':generateContent', {
+          system_instruction: { parts: [{ text: this.config.systemPrompt }] },
+          contents: [{ role: 'user', parts: parts }],
+          generationConfig: { maxOutputTokens: 800 }
+        }, signal);
+        const text = extractTextLegacy(json);
+        if (text) return { text: trimReply(text, this.config.maxReplyChars), interactionId: null, model: model + ' (clásico)' };
+      } catch (_) { /* sigue con el otro */ }
+    }
+    return null;
+  }
+
+  async #speakLegacy(text, signal) {
+    try {
+      const json = await this.#postLegacy('/models/gemini-2.5-flash-preview-tts:generateContent', {
+        contents: [{ role: 'user', parts: [{ text: text }] }],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: this.config.voice } } }
+        }
+      }, signal);
+      const audio = extractAudioLegacy(json);
+      if (audio) return { blob: audio, model: 'gemini-2.5-flash-preview-tts (clásico)' };
+    } catch (_) { /* sin voz clásica */ }
+    return null;
+  }
+
+  async #postLegacy(path, body, signal) {
+    let res;
+    try {
+      res = await fetch(this.config.apiBase + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey },
+        body: JSON.stringify(body),
+        signal: signal || undefined
+      });
+    } catch (error) {
+      if (error && error.name === 'AbortError') throw error;
+      throw new ApiError(NETWORK_MSG, { code: 'NETWORK' });
+    }
+    const raw = await res.text();
+    let json = null;
+    try { json = raw ? JSON.parse(raw) : null; } catch (_) {}
+    if (!res.ok) {
+      const err = (json && json.error) || {};
+      throw new ApiError(err.message || ('Error ' + res.status), { status: res.status, code: err.status || '', raw: raw.slice(0, 400) });
+    }
+    return json || {};
+  }
+}
+
+// ---------- lectura de respuestas ----------
+
+export function extractText(json) {
+  const out = [];
+  for (const step of (json && json.steps) || []) {
+    for (const block of (step && step.content) || []) {
+      if (block && block.type === 'text' && typeof block.text === 'string') out.push(block.text);
+    }
+  }
+  return out.join('\n').trim();
+}
+
+export function extractAudio(json) {
+  for (const step of (json && json.steps) || []) {
+    for (const block of (step && step.content) || []) {
+      if (!block || block.type !== 'audio') continue;
+      const blob = audioBlockToBlob(block);
+      if (blob) return blob;
+    }
+  }
+  return null;
+}
+
+function audioBlockToBlob(block) {
+  const base64 = block.data || '';
+  if (!base64) return null;
+  const mime = block.mime_type || 'audio/wav';
+  const bytes = base64ToBytes(base64);
+  if (mime.indexOf('l16') !== -1 || mime.indexOf('pcm') !== -1) {
+    const rate = block.sample_rate || 24000;
+    const channels = block.channels || 1;
+    return new Blob([wavHeader(bytes.length, rate, channels, 16), bytes], { type: 'audio/wav' });
+  }
+  return new Blob([bytes], { type: mime });
+}
+
+function extractTextLegacy(json) {
+  const cands = (json && json.candidates) || [];
+  const out = [];
+  for (const cand of cands) {
+    const parts = (cand && cand.content && cand.content.parts) || [];
+    for (const part of parts) if (part && typeof part.text === 'string') out.push(part.text);
+  }
+  return out.join('\n').trim();
+}
+
+function extractAudioLegacy(json) {
+  const cands = (json && json.candidates) || [];
+  for (const cand of cands) {
+    const parts = (cand && cand.content && cand.content.parts) || [];
+    for (const part of parts) {
+      const inline = part && (part.inlineData || part.inline_data);
+      if (!inline || !inline.data) continue;
+      const bytes = base64ToBytes(inline.data);
+      const mime = inline.mimeType || inline.mime_type || 'audio/wav';
+      if (mime.indexOf('l16') !== -1 || mime.indexOf('pcm') !== -1) {
+        return new Blob([wavHeader(bytes.length, 24000, 1, 16), bytes], { type: 'audio/wav' });
+      }
+      return new Blob([bytes], { type: mime });
+    }
+  }
+  return null;
+}
+
+// ---------- utilidades ----------
+
+export function base64ToBytes(base64) {
+  const bin = atob(base64.replace(/\s+/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+export function bytesToBase64(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+export function wavHeader(dataLength, sampleRate, channels, bitsPerSample) {
+  const byteRate = sampleRate * channels * (bitsPerSample / 8);
+  const blockAlign = channels * (bitsPerSample / 8);
+  const buffer = new ArrayBuffer(44);
+  const view = new DataView(buffer);
+  const write = (offset, text) => {
+    for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
+  };
+  write(0, 'RIFF');
+  view.setUint32(4, 36 + dataLength, true);
+  write(8, 'WAVE');
+  write(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, byteRate, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, bitsPerSample, true);
+  write(36, 'data');
+  view.setUint32(40, dataLength, true);
+  return new Uint8Array(buffer);
+}
+
+function trimReply(text, max) {
+  const clean = text.replace(/\s+\n/g, '\n').replace(/[*_#`]+/g, '').trim();
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max);
+  const lastStop = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('? '), cut.lastIndexOf('! '));
+  return (lastStop > max * 0.5 ? cut.slice(0, lastStop + 1) : cut + '…').trim();
+}
+
+function isModelProblem(error) {
+  if (!error) return false;
+  if (error.status === 404) return true;
+  const code = String(error.code || '').toUpperCase();
+  if (code === 'NOT_FOUND' || code === 'INVALID_ARGUMENT' || code === 'FAILED_PRECONDITION') return true;
+  const msg = String(error.message || '').toLowerCase();
+  return msg.indexOf('not found') !== -1 || msg.indexOf('not supported') !== -1 ||
+    msg.indexOf('unknown name') !== -1 || msg.indexOf('invalid json payload') !== -1 ||
+    msg.indexOf('is not available') !== -1;
+}
