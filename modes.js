@@ -52,16 +52,21 @@ export function modePrompt(id) {
 }
 
 // Las frases que activan cada modo, de la más específica a la más general.
+// Cada frase tiene que ser la orden completa: así "memoriza esto: en el modo hiper..."
+// no se confunde con un cambio de modo.
+const PRE = '^\\s*(?:(?:oye|pancha|ya)\\s*,?\\s+|(?:ponte|cámbiate|pásate)\\s+(?:en\\s+|a\\s+)?|cambia\\s+a\\s+)?';
+const FIN = '[\\s.!¡?¿]*$';
+
 export const MODE_COMMANDS = [
-  { mode: 'hiper', re: /\b(hiper\s*choriza|hiperchoriza|hiper\s*chora|modo\s+hiper|modo\s+exagerad[ao]|modo\s+insoportable|ponte\s+hiper)\b/i },
-  { mode: 'choriza', re: /\b(modo\s+choriza|modo\s+chora|ponte\s+choriza|ponte\s+chora|modo\s+picarona|modo\s+tallera|modo\s+coqueta)\b/i },
-  { mode: 'tranquilo', re: /\b(modo\s+tranquil[ao]|ponte\s+tranquil[ao]|modo\s+seri[ao]|modo\s+suave|modo\s+silencio|modo\s+calma)\b/i },
-  { mode: 'normal', re: /\b(modo\s+normal|modo\s+pancha|modo\s+de\s+siempre|vuelve\s+a\s+lo\s+normal|vuelve\s+a\s+la\s+normalidad|modo\s+habitual)\b/i }
+  { mode: 'hiper', re: new RegExp(PRE + '(?:modo\\s+)?(?:hiper\\s*choriza|hiperchoriza|hiper\\s*chora|modo\\s+hiper|modo\\s+exagerad[ao]|modo\\s+insoportable|ponte\\s+hiper)' + FIN, 'i') },
+  { mode: 'choriza', re: new RegExp(PRE + '(?:modo\\s+choriza|modo\\s+chora|modo\\s+picarona|modo\\s+tallera|modo\\s+coqueta|choriza)' + FIN, 'i') },
+  { mode: 'tranquilo', re: new RegExp(PRE + '(?:modo\\s+tranquil[ao]|ponte\\s+tranquil[ao]|modo\\s+seri[ao]|modo\\s+suave|modo\\s+silencio|modo\\s+calma|tranquil[ao])' + FIN, 'i') },
+  { mode: 'normal', re: new RegExp(PRE + '(?:modo\\s+normal|modo\\s+pancha|modo\\s+de\\s+siempre|vuelve\\s+a\\s+lo\\s+normal|vuelve\\s+a\\s+la\\s+normalidad|modo\\s+habitual|normal)' + FIN, 'i') }
 ];
 
 export function detectMode(text) {
   const clean = String(text || '').trim();
-  if (!clean) return null;
+  if (!clean || clean.length > 42) return null;
   for (const cmd of MODE_COMMANDS) {
     if (cmd.re.test(clean)) return cmd.mode;
   }

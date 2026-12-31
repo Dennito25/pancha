@@ -10,7 +10,7 @@ import { findChileanVoice, waitForVoices } from './voice.js';
 import { getApiKey, saveApiKey, getTheme, setTheme, applyTheme } from './settings.js';
 import { MODES, MODE_ORDER, getMode, detectMode, DEFAULT_MODE } from './modes.js';
 import { buildSystemPrompt, getCustomPersonality, saveCustomPersonality, resetPersonality, DEFAULT_PERSONALITY } from './personality.js';
-import { listNotes, listByKind, addNote, moveNote, removeNote, removeLastNote, clearNotes, totalChars } from './memory.js';
+import { listNotes, listByKind, listForMode, addNote, moveNote, removeNote, removeLastNote, clearNotes, totalChars, setNoteMode } from './memory.js';
 
 const HANDS_FREE_KEY = 'pancha.handsFree';
 const MAX_AUDIO_PER_CHAT = 8;
@@ -975,8 +975,8 @@ export class UI {
   #refreshPrompt() {
     try {
       this.gemini.setSystemPrompt(buildSystemPrompt({
-        info: listByKind('info'),
-        habla: listByKind('habla'),
+        info: listForMode(this.mode, 'info'),
+        habla: listForMode(this.mode, 'habla'),
         memorize: this.memorize,
         mode: this.mode
       }));
@@ -1013,14 +1013,16 @@ export class UI {
   }
 
   #renderMemory() {
+    // Se muestran todos, con su modo a la vista; los de otros modos quedan apagados.
     const info = listByKind('info');
     const habla = listByKind('habla');
+    const enModo = listForMode(this.mode, 'info').length + listForMode(this.mode, 'habla').length;
     const total = info.length + habla.length;
     if (this.el.infoCount) this.el.infoCount.textContent = String(info.length);
     if (this.el.hablaCount) this.el.hablaCount.textContent = String(habla.length);
     if (this.el.memoryUsing) {
       this.el.memoryUsing.textContent = total
-        ? 'Pancha está usando estos ' + total + ' recuerdos en cada respuesta: ' + info.length + ' de información y ' + habla.length + ' de cómo hablas.'
+        ? 'En ' + getMode(this.mode).short + ', Pancha está usando ' + enModo + ' de estos ' + total + ' recuerdos. Los de otros modos quedan apagados.'
         : 'Pancha todavía no tiene nada guardado.';
     }
     this.#renderList(this.el.memoryInfo, info, 'habla');
@@ -1047,7 +1049,7 @@ export class UI {
     }
     for (const note of items.slice().reverse()) {
       const row = document.createElement('div');
-      row.className = 'memoryItem';
+      row.className = 'memoryItem' + (note.mode && note.mode !== this.mode ? ' offMode' : '');
       const txt = document.createElement('div');
       txt.className = 'txt';
       txt.textContent = note.text;
@@ -1055,6 +1057,19 @@ export class UI {
       when.className = 'when';
       when.textContent = new Date(note.at || Date.now()).toLocaleString('es-CL', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
       txt.appendChild(when);
+
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'modeChip' + (note.mode ? ' mode-' + note.mode : '');
+      chip.textContent = note.mode ? getMode(note.mode).label : 'Todos';
+      chip.title = 'Se guardó en ' + (note.mode ? getMode(note.mode).short : 'todos los modos') + '. Toca para cambiarlo.';
+      chip.setAttribute('aria-label', chip.title);
+      chip.addEventListener('click', () => {
+        const orden = ['', 'normal', 'tranquilo', 'choriza', 'hiper'];
+        const actual = orden.indexOf(note.mode || '');
+        setNoteMode(note.id, orden[(actual + 1) % orden.length]);
+        this.#afterMemoryChange();
+      });
 
       const move = document.createElement('button');
       move.className = 'move';
@@ -1078,6 +1093,7 @@ export class UI {
       });
 
       row.appendChild(txt);
+      row.appendChild(chip);
       row.appendChild(move);
       row.appendChild(del);
       box.appendChild(row);
@@ -1148,6 +1164,7 @@ export class UI {
     this.#toggleModeSheet(false);
     if (this.gemini.setVoiceStyle) this.gemini.setVoiceStyle(mode.voiceStyle || '');
     this.#refreshPrompt();
+    this.#renderMemory();
     if (announce) {
       const frase = modePhrase(this.mode);
       this.#addTurn('assistant', frase);
@@ -1187,7 +1204,7 @@ export class UI {
   }
 
   #saveMemory(text, kind) {
-    const note = addNote(text, kind);
+    const note = addNote(text, kind, this.mode);
     if (note) this.#afterMemoryChange();
     return note;
   }

@@ -101,11 +101,11 @@ export function buildSystemPrompt({ notes = [], info = [], habla = [], memorize 
   const hablaList = habla || [];
 
   if (infoList.length) {
-    parts.push('', 'LO QUE SABES DE DENNI (información que él te pidió guardar; úsala cuando venga al caso, no la recites):');
+    parts.push('', 'LO QUE SABES DE DENNI (información que él te pidió guardar' + (mode && mode !== 'normal' ? ' en este modo' : '') + '; úsala cuando venga al caso, no la recites):');
     for (const note of infoList.slice(-40)) parts.push('- ' + String(note.text || '').slice(0, 300));
   }
   if (hablaList.length) {
-    parts.push('', 'CÓMO HABLA DENNI (sus palabras, muletillas y apodos; habla tú también así, sin exagerar):');
+    parts.push('', 'CÓMO HABLA DENNI (sus palabras, muletillas y apodos' + (mode && mode !== 'normal' ? ' guardados en este modo' : '') + '; habla tú también así, sin exagerar):');
     for (const note of hablaList.slice(-40)) parts.push('- ' + String(note.text || '').slice(0, 300));
   }
 

@@ -26,6 +26,8 @@ export function listNotes() {
         id: String(item.id || 'n' + (item.at || 0)),
         text: String(item.text).slice(0, MAX_CHARS_ITEM),
         kind: normalizeKind(item.kind),
+        // El modo en que se guardó. Sin modo = sirve en todos (los recuerdos viejos).
+        mode: item.mode ? String(item.mode) : '',
         at: Number(item.at) || Date.now()
       }));
   } catch (_) {
@@ -47,19 +49,20 @@ function persist(items) {
   }
 }
 
-export function addNote(text, kind = 'info') {
+export function addNote(text, kind = 'info', mode = '') {
   const clean = String(text || '').trim().replace(/\s+/g, ' ').slice(0, MAX_CHARS_ITEM);
   if (!clean) return null;
   const wanted = normalizeKind(kind);
   const items = listNotes();
   const repeated = items.find((item) => item.text.toLowerCase() === clean.toLowerCase());
   if (repeated) {
-    if (repeated.kind === wanted) return repeated;
+    if (repeated.kind === wanted && repeated.mode === (mode || '')) return repeated;
     repeated.kind = wanted;
+    repeated.mode = mode ? String(mode) : '';
     persist(items);
     return repeated;
   }
-  const note = { id: 'n' + Date.now() + Math.floor(Math.random() * 1000), text: clean, kind: wanted, at: Date.now() };
+  const note = { id: 'n' + Date.now() + Math.floor(Math.random() * 1000), text: clean, kind: wanted, mode: mode ? String(mode) : '', at: Date.now() };
   items.push(note);
   persist(items);
   return note;
@@ -109,4 +112,20 @@ export function noteCount(kind) {
 
 export function totalChars() {
   return listNotes().reduce((sum, item) => sum + item.text.length, 0);
+}
+
+// Cambia el modo de un recuerdo (para arreglarlo si cayó en el modo equivocado).
+export function setNoteMode(id, mode) {
+  const items = listNotes();
+  const found = items.find((item) => item.id === id);
+  if (!found) return null;
+  found.mode = mode ? String(mode) : '';
+  persist(items);
+  return found;
+}
+
+// Los recuerdos que Pancha usa en un modo: los de ese modo y los que son de todos.
+export function listForMode(mode, kind) {
+  const wanted = kind ? normalizeKind(kind) : '';
+  return listNotes().filter((item) => (!wanted || item.kind === wanted) && (!item.mode || item.mode === mode));
 }

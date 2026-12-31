@@ -4,7 +4,7 @@
 export const CONFIG = {
   // Nombre de la asistente (aparece en la app). Se puede cambiar cuando quiera.
   assistantName: 'Pancha',
-  appVersion: 'v20',
+  appVersion: 'v21',
 
   // API de Google AI Studio (Gemini).
   apiBase: 'https://generativelanguage.googleapis.com/v1beta',
