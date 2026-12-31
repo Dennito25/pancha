@@ -464,3 +464,23 @@ hr { border: none; border-top: 1px solid var(--line); margin: 20px 0 4px; }
   .micBtn svg { width: 68px; height: 68px; }
   .sideBtn { padding: 18px 8px; }
 }
+
+/* ---- selector de voz ---- */
+.voicePicker { margin-top: 16px; }
+.voiceTitle { font-weight: 650; font-size: 0.98rem; margin: 0 0 10px; }
+.segmented { display: flex; gap: 8px; }
+.segBtn {
+  flex: 1;
+  padding: 14px 10px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  font-size: 0.98rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.segBtn .segHint { display: block; font-weight: 400; font-size: 0.78rem; color: var(--text-soft); margin-top: 4px; }
+.segBtn.active { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.segBtn.active .segHint { color: var(--accent-ink); opacity: 0.75; }
+.segBtn:disabled { opacity: 0.45; }

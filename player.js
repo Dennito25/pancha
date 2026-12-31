@@ -1,4 +1,7 @@
 // player.js — reproduce la voz de la asistente, con pausa y repetir.
+// Dos caminos: el audio que manda Gemini (natural) o la voz del propio teléfono (chilena).
+
+import { LocalVoice } from './voice.js';
 
 export class Player {
   constructor({ onState } = {}) {
@@ -9,6 +12,9 @@ export class Player {
     this.url = null;
     this.lastBlob = null;
     this.unlocked = false;
+    this.lastText = '';
+    this.mode = 'natural';
+    this.local = new LocalVoice({ onState: (state) => this.onState(state) });
 
     this.audio.addEventListener('ended', () => this.onState('idle'));
     this.audio.addEventListener('pause', () => {
@@ -43,15 +49,29 @@ export class Player {
     }
   }
 
+  // Lee el texto con la voz chilena del teléfono.
+  playText(text, voice) {
+    this.lastText = String(text || '');
+    if (!this.local.supported) return false;
+    return this.local.speak(this.lastText, voice);
+  }
+
   get isPlaying() {
     return !!this.audio.src && !this.audio.paused && !this.audio.ended;
   }
 
   get hasAudio() {
+    if (this.mode === 'local') return !!this.lastText;
     return !!this.audio.src;
   }
 
   async toggle() {
+    if (this.mode === 'local') {
+      if (this.local.paused) { this.local.resume(); return true; }
+      if (this.local.speaking) { this.local.pause(); return true; }
+      if (this.lastText) return this.local.speak(this.lastText);
+      return false;
+    }
     if (!this.audio.src) return false;
     if (this.audio.paused) {
       try { await this.audio.play(); return true; } catch (_) { return false; }
@@ -61,12 +81,17 @@ export class Player {
   }
 
   async replay() {
+    if (this.mode === 'local') {
+      if (!this.lastText) return false;
+      return this.local.speak(this.lastText);
+    }
     if (!this.audio.src) return false;
     this.audio.currentTime = 0;
     try { await this.audio.play(); return true; } catch (_) { return false; }
   }
 
   stop() {
+    try { this.local.stop(); } catch (_) {}
     if (!this.audio.src) return;
     this.audio.pause();
     this.audio.currentTime = 0;

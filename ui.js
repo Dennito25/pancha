@@ -6,6 +6,7 @@ import { Player } from './player.js';
 import { Conversation } from './conversation.js';
 import { stripLinks, looksLikeSearchRequest } from './search.js';
 import { VoiceListener, speechSupported } from './speech.js';
+import { findChileanVoice, waitForVoices } from './voice.js';
 import { getApiKey, saveApiKey, getTheme, setTheme, applyTheme } from './settings.js';
 import { buildSystemPrompt, getCustomPersonality, saveCustomPersonality, resetPersonality, DEFAULT_PERSONALITY } from './personality.js';
 import { listNotes, addNote, removeNote, clearNotes } from './memory.js';
@@ -35,6 +36,7 @@ export class UI {
     this.listener = null;
     this.speechBroken = 0;
     this.searchOn = readFlag('pancha.searchOn', true);
+    this.voiceMode = readChoice('pancha.voiceMode', 'natural');
     this.voiceCache = new Map();
     this.el = {};
   }
@@ -81,6 +83,9 @@ export class UI {
       memoryAdd: byId('memoryAdd'),
       memoryClear: byId('memoryClear'),
       searchToggle: byId('searchToggle'),
+      voiceNatural: byId('voiceNatural'),
+      voiceLocal: byId('voiceLocal'),
+      voiceNote: byId('voiceNote'),
       done: byId('doneBtn')
     };
 
@@ -111,6 +116,12 @@ export class UI {
     this.el.replay.addEventListener('click', () => this.player.replay());
     this.el.pause.addEventListener('click', () => this.player.toggle());
     this.el.hands.addEventListener('click', () => this.#setHandsFree(!this.handsFree));
+    if (this.el.voiceNatural) {
+      this.el.voiceNatural.addEventListener('click', () => this.#setVoiceMode('natural'));
+      this.el.voiceLocal.addEventListener('click', () => this.#setVoiceMode('local'));
+      this.#renderVoicePicker();
+      waitForVoices().then(() => this.#renderVoicePicker());
+    }
     if (this.el.searchToggle) {
       this.el.searchToggle.checked = this.searchOn;
       this.el.searchToggle.addEventListener('change', () => {
@@ -412,6 +423,11 @@ export class UI {
     this.#setStatus('Hablando…');
     const spoken = stripLinks(text);
     const cacheKey = spoken.slice(0, 240);
+    this.player.mode = this.voiceMode;
+    if (this.voiceMode === 'local') {
+      const chilean = findChileanVoice();
+      if (chilean && this.player.playText(spoken, chilean)) return;
+    }
     try {
       let blob = this.voiceCache.get(cacheKey);
       if (!blob) {
@@ -654,6 +670,40 @@ export class UI {
 
   // ---------- ajustes ----------
 
+  // ---------- voz ----------
+
+  #setVoiceMode(mode) {
+    const chilean = findChileanVoice();
+    if (mode === 'local' && !chilean) {
+      this.#setStatus('Este navegador no tiene voz chilena instalada, así que seguimos con la natural.', true);
+      this.voiceMode = 'natural';
+    } else {
+      this.voiceMode = mode;
+    }
+    writeChoice('pancha.voiceMode', this.voiceMode);
+    this.player.mode = this.voiceMode;
+    this.#renderVoicePicker();
+    if (this.voiceMode === 'local') {
+      this.player.playText('Hola Denni, así me escucho con la voz del teléfono.');
+    }
+  }
+
+  #renderVoicePicker() {
+    if (!this.el.voiceNatural) return;
+    const chilean = findChileanVoice();
+    const local = this.voiceMode === 'local' && !!chilean;
+    this.el.voiceNatural.classList.toggle('active', !local);
+    this.el.voiceLocal.classList.toggle('active', local);
+    this.el.voiceLocal.disabled = !chilean;
+    if (chilean) {
+      this.el.voiceNote.textContent = 'Encontré la voz chilena del teléfono: ' + (chilean.name || 'es-CL') + '.';
+      this.el.voiceNote.className = 'hint';
+    } else {
+      this.el.voiceNote.textContent = 'Este navegador no trae voz chilena, así que solo está la natural.';
+      this.el.voiceNote.className = 'hint';
+    }
+  }
+
   // ---------- personalidad y carpeta ----------
 
   #refreshPrompt() {
@@ -846,6 +896,19 @@ function vibrate(ms) {
   try {
     if (navigator.vibrate) navigator.vibrate(ms);
   } catch (_) { /* sin vibración */ }
+}
+
+function readChoice(name, fallback) {
+  try {
+    const raw = localStorage.getItem(name);
+    return raw || fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function writeChoice(name, value) {
+  try { localStorage.setItem(name, value); } catch (_) {}
 }
 
 function readFlag(name, fallback) {
