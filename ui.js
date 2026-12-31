@@ -7,6 +7,7 @@ import { Conversation } from './conversation.js';
 import { stripLinks, looksLikeSearchRequest } from './search.js';
 import { VoiceListener, speechSupported } from './speech.js';
 import { findChileanVoice, voiceLabel, watchVoices } from './voice.js';
+import { searchWeb, contextBlock } from './freesearch.js';
 import { getApiKey, saveApiKey, getTheme, setTheme, applyTheme } from './settings.js';
 import { MODES, MODE_ORDER, getMode, detectMode, DEFAULT_MODE } from './modes.js';
 import { parseRide, describeRide, ridePayload, sendRide, enqueue, getSyncKey, saveSyncKey, readQueue } from './rides.js';
@@ -682,13 +683,33 @@ export class UI {
     this.stickyNote = '';
     let ok = false;
     try {
+      // Búsqueda gratis (Wikipedia y DuckDuckGo), sin clave de Google ni facturación.
+      const quiereBuscar = payload.search !== false && this.searchOn && looksLikeSearchRequest(payload.text || '', this.config.searchWords);
+      let searchContext = '';
+      let busqueda = null;
+      if (quiereBuscar) {
+        this.#setStatus('Buscando…');
+        busqueda = await searchWeb(payload.text || '');
+        if (busqueda.items.length) searchContext = contextBlock(payload.text || '', busqueda.items);
+      }
       const result = await this.gemini.ask({
         audioBase64: payload.audioBase64 || '',
         text: payload.text || '',
         hint: payload.hint || '',
-        search: payload.search !== false && this.searchOn && looksLikeSearchRequest(payload.text || '', this.config.searchWords),
+        search: false,
+        searchContext,
         previousInteractionId: this.conversation.interactionId
       });
+      if (quiereBuscar) {
+        result.searched = !!searchContext;
+        result.searchSource = searchContext ? busqueda.source : '';
+        result.searchSkipped = !searchContext;
+        result.searchReason = searchContext ? '' : (busqueda && busqueda.reason === 'red' ? 'red' : 'vacio');
+        if (searchContext) {
+          const links = busqueda.items.filter((i) => i.url).map((i) => ({ url: i.url, title: i.title }));
+          result.links = (result.links || []).concat(links).slice(0, 4);
+        }
+      }
       const memorized = this.#applyMemoryMarkers(result.text);
       result.text = memorized.text;
       const wantsEnd = /\[fin\]/i.test(result.text);
@@ -696,7 +717,7 @@ export class UI {
       result.text = cleanText || result.text;
       this.conversation.interactionId = result.interactionId || this.conversation.interactionId;
       this.conversation.save();
-      const extra = { links: result.links || [], searched: !!result.searched, degraded: !!result.degraded, searchSkipped: !!result.searchSkipped, searchReason: result.searchReason || '' };
+      const extra = { links: result.links || [], searched: !!result.searched, degraded: !!result.degraded, searchSkipped: !!result.searchSkipped, searchReason: result.searchReason || '', searchSource: result.searchSource || '' };
       this.conversation.add('assistant', result.text, extra);
       const turnEl = this.#addTurn('assistant', result.text, extra);
       const turnId = (turnEl && turnEl.dataset && turnEl.dataset.turnId) || '';
@@ -935,7 +956,7 @@ export class UI {
     if (restored && this.conversation.turns.length) {
       if (this.el.empty && this.el.empty.parentNode) this.el.empty.remove();
       for (const turn of this.conversation.turns) {
-        if (turn.role === 'assistant') this.#addTurn('assistant', turn.text, { links: turn.links || [], searched: !!turn.searched, degraded: !!turn.degraded, searchSkipped: !!turn.searchSkipped, searchReason: turn.searchReason || '', at: turn.at }, false);
+        if (turn.role === 'assistant') this.#addTurn('assistant', turn.text, { links: turn.links || [], searched: !!turn.searched, degraded: !!turn.degraded, searchSkipped: !!turn.searchSkipped, searchReason: turn.searchReason || '', searchSource: turn.searchSource || '', at: turn.at }, false);
         else if (turn.role === 'voice') this.#addTurn('voice', turn.text, {}, false);
         else this.#addTurn('user', turn.text, {}, false);
       }
@@ -975,19 +996,19 @@ export class UI {
       if (extra && extra.searched) {
         const note = document.createElement('span');
         note.className = 'searchNote';
-        note.textContent = 'Buscó en Google';
+        note.textContent = extra.searchSource ? 'Buscó en ' + extra.searchSource : 'Buscó en internet';
         div.appendChild(note);
       }
       if (extra && extra.searchSkipped) {
         const noSearch = document.createElement('span');
         noSearch.className = 'searchNote';
         const razon = extra.searchReason;
-        if (razon === 'perm' || razon === 'model') {
-          noSearch.textContent = 'Sin búsqueda: la clave gratis no incluye búsqueda en Google';
-        } else if (razon === 'quota-day') {
-          noSearch.textContent = 'Sin búsqueda: se acabó la cuota de búsqueda de hoy';
-        } else {
+        if (razon === 'vacio') {
+          noSearch.textContent = 'No encontré nada en la búsqueda';
+        } else if (razon === 'red') {
           noSearch.textContent = 'No pude buscar ahora';
+        } else {
+          noSearch.textContent = 'No encontré nada en la búsqueda';
         }
         div.appendChild(noSearch);
       }

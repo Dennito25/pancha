@@ -104,10 +104,12 @@ export class GeminiClient {
    * Le manda lo que él dijo (audio en base64 o texto) y devuelve la respuesta escrita.
    * @returns {Promise<{text: string, interactionId: string|null, model: string}>}
    */
-  async ask({ audioBase64 = '', text = '', hint = '', previousInteractionId = null, search = true, signal = null } = {}) {
+  async ask({ audioBase64 = '', text = '', hint = '', previousInteractionId = null, search = true, searchContext = '', signal = null } = {}) {
     if (!this.apiKey) throw new ApiError('Falta la clave de Google AI Studio.', { code: 'NO_KEY' });
 
     const input = [];
+    // Lo que trajo la búsqueda gratis va primero, como datos de apoyo.
+    if (searchContext) input.push({ type: 'text', text: String(searchContext) });
     if (audioBase64) {
       input.push({ type: 'text', text: hint || 'Escucha el audio y respóndeme como en una conversación.' });
       input.push({ type: 'audio', data: audioBase64, mime_type: 'audio/wav' });
@@ -127,7 +129,7 @@ export class GeminiClient {
         system_instruction: this.systemPrompt,
         generation_config: { max_output_tokens: 800, thinking_level: 'low' }
       };
-      if (search) body.tools = buildTools();
+      if (search && !searchContext) body.tools = buildTools();
       if (previousInteractionId) body.previous_interaction_id = previousInteractionId;
 
       try {
