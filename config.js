@@ -18,6 +18,12 @@ export const CONFIG = {
   requestTimeoutMs: 12000,
   ttsTimeoutMs: 20000,
 
+  // Cuántas veces se reintenta un tropiezo de Google (1 = una sola vez).
+  retries: 1,
+
+  // La búsqueda solo se usa cuando él la pide con estas palabras.
+  searchWords: /\b(busca|b[uú]scame|buscar|b[uú]squed|averigua|aver[ií]gua|averig[uü]e|googlea|en qu[eé] parte queda|d[oó]nde queda|d[oó]nde est[aá]|cu[aá]nto sale|cu[aá]nto cuesta|cu[aá]nto est[aá]|el tel[eé]fono|la direcci[oó]n|el horario|a qu[eé] hora abre|las noticias|[uú]ltima hora|precio de|la tarifa)\b/i,
+
   // Modelo que pone la voz. El primero es el más rápido (ideal para conversar).
   ttsModels: ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview'],
 
@@ -73,7 +79,7 @@ export const CONFIG = {
     '- Nunca digas que no tienes acceso a internet ni que eres una versión limitada: si hace falta, busca.',
     '- Cuando busques, da el dato concreto que encontraste y di de dónde salió, por ejemplo "según la Municipalidad de Arica". Los links los muestra la app, así que no los leas en voz alta.',
     '- Si la búsqueda no te da nada confiable, dilo claro y no inventes.',
-    '- No busques en conversación normal: solo cuando de verdad haga falta el dato.',
+    '- Busca solo cuando Denni te lo pida claro ("búscame", "averigua", "cuánto sale", "el teléfono de", "en qué parte queda"). En las demás preguntas contesta con lo que sabes, sin buscar; si no estás seguro, dilo en vez de buscar.',
     '',
     'Cómo respondes:',
     '- Tu respuesta se escucha en voz alta y también se muestra como texto, así que escribe solo lo que dirías hablando: sin markdown, sin viñetas, sin emojis, sin listas.',

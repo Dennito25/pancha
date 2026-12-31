@@ -1,7 +1,7 @@
 // sw.js — guarda la app en el teléfono para que abra rápido y sin señal.
 // Solo guarda los archivos de la app; las llamadas a Google no se tocan.
 
-const CACHE = 'pancha-v8';
+const CACHE = 'pancha-v9';
 const FILES = [
   './',
   './index.html',
@@ -12,6 +12,7 @@ const FILES = [
   './player.js',
   './conversation.js',
   './search.js',
+  './speech.js',
   './personality.js',
   './memory.js',
   './settings.js',

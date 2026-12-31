@@ -16,7 +16,7 @@ export class ApiError extends Error {
 const NETWORK_MSG = 'No pude conectarme. Revisa tus datos o el wifi y prueba de nuevo.';
 
 // Esperas antes de reintentar cuando Google dice "muchas consultas" o "estoy con problemas".
-const RETRY_WAITS = [2000, 5000, 10000];
+const RETRY_WAITS = [2000];
 
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
   const timer = setTimeout(resolve, ms);
@@ -103,7 +103,8 @@ export class GeminiClient {
       if (previousInteractionId) body.previous_interaction_id = previousInteractionId;
 
       try {
-        const json = await this.#post('/interactions', body, signal);
+        // Si el pedido lleva búsqueda, no se reintenta: gasta cuota y no sirve.
+        const json = await this.#post('/interactions', body, signal, null, search ? 0 : null);
         const reply = extractText(json);
         if (!reply) throw new ApiError('La respuesta vino vacía.', { code: 'EMPTY' });
         return this.#result(reply, json, model, switched);
@@ -252,9 +253,10 @@ export class GeminiClient {
 
   // ---------- por dentro ----------
 
-  async #post(path, body, signal, timeoutMs = null) {
+  async #post(path, body, signal, timeoutMs = null, retries = null) {
+    const waits = typeof retries === 'number' ? RETRY_WAITS.slice(0, retries) : RETRY_WAITS;
     let lastError = null;
-    for (let attempt = 0; attempt <= RETRY_WAITS.length; attempt++) {
+    for (let attempt = 0; attempt <= waits.length; attempt++) {
       try {
         const json = await this.#postOnce(path, body, signal, timeoutMs);
         if (attempt > 0) this.degraded = true; // se demoró, pero llegó
@@ -263,8 +265,8 @@ export class GeminiClient {
         lastError = error;
         if (error && error.name === 'AbortError') throw error;
         if (error && error.code === 'ABORTED') throw error;
-        if (!isWorthRetrying(error) || attempt === RETRY_WAITS.length) throw error;
-        await sleep(RETRY_WAITS[attempt], signal);
+        if (!isWorthRetrying(error) || attempt === waits.length) throw error;
+        await sleep(waits[attempt], signal);
       }
     }
     throw lastError;

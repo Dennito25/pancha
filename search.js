@@ -7,6 +7,14 @@ export function buildTools() {
   return [SEARCH_TOOL];
 }
 
+// ¿Él está pidiendo buscar? Solo ahí se usa la búsqueda (gasta cuota).
+export function looksLikeSearchRequest(text, pattern) {
+  const clean = String(text || '').trim();
+  if (!clean) return false;
+  const regex = pattern || /\b(busca|b[uú]scame|averigua|aver[ií]gua|d[oó]nde queda|cu[aá]nto sale|cu[aá]nto cuesta|el tel[eé]fono|la direcci[oó]n|el horario|precio de)\b/i;
+  return regex.test(clean);
+}
+
 // ¿El modelo buscó de verdad? (aparece un paso google_search_call)
 export function didSearch(json) {
   for (const step of (json && json.steps) || []) {
