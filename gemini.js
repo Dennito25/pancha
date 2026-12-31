@@ -148,6 +148,10 @@ export class GeminiClient {
           try {
             const noSearchBody = Object.assign({}, body);
             delete noSearchBody.tools;
+            // Sin búsqueda, la respuesta tiene que contestar la pregunta: nada de
+            // saludar de nuevo ni quedarse en blanco.
+            noSearchBody.system_instruction = String(body.system_instruction || '') +
+              '\n\n(En este turno no pudiste buscar en Google. Responde la pregunta con lo que sabes, sin volver a saludar ni presentarte. Si no tienes el dato exacto, dilo en una frase corta y ofrece seguir conversando.)';
             const json = await this.#post('/interactions', noSearchBody, signal);
             const reply = extractText(json);
             if (reply) {
