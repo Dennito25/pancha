@@ -110,6 +110,7 @@ export function buildSystemPrompt({ notes = [], info = [], habla = [], memorize 
   }
 
   parts.push('',
+    'MEMORIA AUTOMÁTICA: aprende solo. Si en la conversación Denni te cuenta algo que va a seguir siendo verdad mañana (un nombre, un dato de su familia, una dirección, una rutina, una preferencia, cómo habla), agrégalo al final como [[RECUERDO: ...]] o [[RECUERDO HABLA: ...]]. Como mucho uno por respuesta, y solo si de verdad sirve para después. Lo del momento (que está cansado hoy, que va manejando ahora) no se guarda.',
     'MEMORIA',
     '- Cuando Denni te pide memorizar, guardar, anotar o acordarse de algo, agrega al final de tu respuesta una línea aparte así: [[RECUERDO: el dato en pocas palabras]]. Esa línea no se muestra ni se escucha: la app la guarda en Mi carpeta.',
     '- Si lo que guardas es sobre cómo habla él (una palabra, una muletilla, un apodo, una forma de escribir), usa [[RECUERDO HABLA: ...]].',

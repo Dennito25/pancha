@@ -66,6 +66,16 @@
 
   <button id="doneBtn" class="doneBtn" type="button" hidden>Listo, cortar</button>
 
+  <div id="clearSheet" class="modeSheet" hidden>
+    <div class="modeSheetInner">
+      <p class="voiceTitle">Borrar la conversación</p>
+      <p class="hint">Puedo borrar solo lo que se ve, o también lo que aprendí de ti.</p>
+      <button id="clearChatOnly" type="button" class="primaryBtn" style="width:100%;margin-bottom:8px">Borrar solo el chat</button>
+      <button id="clearAll" type="button" class="ghostBtn" style="width:100%;margin-bottom:8px">Borrar el chat y la memoria</button>
+      <button id="clearCancel" type="button" class="ghostBtn" style="width:100%">Mejor no</button>
+    </div>
+  </div>
+
   <div id="modeSheet" class="modeSheet" hidden>
     <div class="modeSheetInner">
       <p class="voiceTitle">Modo de Pancha</p>
@@ -171,6 +181,11 @@
       </div>
       <p id="memoryWarn" class="memoryWarn" hidden></p>
       <div class="sheetActions">
+        <button id="memoryExport" type="button" class="ghostBtn">Respaldar mi memoria</button>
+        <button id="memoryImportBtn" type="button" class="ghostBtn">Restaurar</button>
+      </div>
+      <input id="memoryImport" type="file" accept="application/json,.json" hidden>
+      <div class="sheetActions">
         <button id="memoryClear" type="button" class="ghostBtn">Borrar todo</button>
       </div>
       <p class="hint">Todo esto queda solo en el teléfono. Se lo paso a Pancha en cada respuesta, así que mientras más largo esté, más cuota gasta.</p>
@@ -179,7 +194,7 @@
     <div class="sheetActions footerActions">
       <button id="closeSettings" type="button" class="primaryBtn">Listo</button>
     </div>
-    <p class="hint small">Asistente: <strong id="nameInSettings">Pancha</strong> · voz Sulafat · versión <strong id="appVersion">v21</strong></p>
+    <p class="hint small">Asistente: <strong id="nameInSettings">Pancha</strong> · voz Sulafat · versión <strong id="appVersion">v22</strong></p>
   </div>
 </section>
 

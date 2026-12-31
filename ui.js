@@ -91,6 +91,13 @@ export class UI {
       modeBadge: byId('modeBadge'),
       appVersion: byId('appVersion'),
       updateBtn: byId('updateBtn'),
+      clearSheet: byId('clearSheet'),
+      clearChatOnly: byId('clearChatOnly'),
+      clearAll: byId('clearAll'),
+      clearCancel: byId('clearCancel'),
+      memoryExport: byId('memoryExport'),
+      memoryImportBtn: byId('memoryImportBtn'),
+      memoryImport: byId('memoryImport'),
       updateMsg: byId('updateMsg'),
       modeBtns: Array.from(document.querySelectorAll('.modeBtn')),
       memoryInfo: byId('memoryInfo'),
@@ -178,22 +185,15 @@ export class UI {
       this.el.keyShow.textContent = showing ? 'Ver' : 'Ocultar';
     });
     if (this.el.updateBtn) this.el.updateBtn.addEventListener('click', () => this.#forceUpdate());
-    this.el.clearChat.addEventListener('click', () => {
-      this.conversation.clear();
-      this.audioStore.clear();
-      this.turnTexts.clear();
-      this.voiceCache.clear();
-      this.playingTurnId = null;
-      this.lastAudio = '';
-      this.el.log.innerHTML = '';
-      this.el.empty.hidden = false;
-      this.el.log.appendChild(this.el.empty);
-      this.player.stop();
-      this.#updateActions();
-      this.#setStatus('Toca el micrófono y habla.');
-      this.#renderButtons();
-    });
-
+    if (this.el.clearChatOnly) this.el.clearChatOnly.addEventListener('click', () => this.#clearChat('chat'));
+    if (this.el.clearAll) this.el.clearAll.addEventListener('click', () => this.#clearChat('todo'));
+    if (this.el.clearCancel) this.el.clearCancel.addEventListener('click', () => this.#showClearSheet(false));
+    if (this.el.memoryExport) this.el.memoryExport.addEventListener('click', () => this.#exportMemory());
+    if (this.el.memoryImportBtn && this.el.memoryImport) {
+      this.el.memoryImportBtn.addEventListener('click', () => this.el.memoryImport.click());
+      this.el.memoryImport.addEventListener('change', () => this.#importMemory());
+    }
+    this.el.clearChat.addEventListener('click', () => this.#showClearSheet(true));
     for (const tab of this.el.tabs) {
       tab.addEventListener('click', () => this.#showTab(tab.getAttribute('data-tab')));
     }
@@ -1121,6 +1121,103 @@ export class UI {
     this.#renderMemory();
   }
 
+  // ---------- borrar el chat guardando lo aprendido ----------
+
+  #showClearSheet(open) {
+    if (this.el.clearSheet) this.el.clearSheet.hidden = !open;
+  }
+
+  async #clearChat(modo) {
+    this.#showClearSheet(false);
+    const teniaCharla = !this.conversation.isEmpty;
+    if (modo === 'chat' && teniaCharla) {
+      this.#setStatus('Guardo lo importante de la conversación…');
+      await this.#saveConversationSummary();
+    }
+    this.conversation.clear();
+    this.audioStore.clear();
+    this.turnTexts.clear();
+    this.voiceCache.clear();
+    this.playingTurnId = null;
+    this.lastAudio = '';
+    this.el.log.innerHTML = '';
+    this.el.empty.hidden = false;
+    this.el.log.appendChild(this.el.empty);
+    this.player.stop();
+    if (modo === 'todo') clearNotes();
+    this.#afterMemoryChange();
+    this.#updateActions();
+    this.#setStatus(modo === 'todo'
+      ? 'Listo, borré el chat y todo lo que sabía de ti.'
+      : 'Listo, borré el chat. Lo que aprendí de ti queda en Mi carpeta.');
+    this.#renderButtons();
+  }
+
+  // Antes de borrar, deja un resumen de la charla como recuerdo del modo actual.
+  async #saveConversationSummary() {
+    const turns = this.conversation.turns.slice(-30);
+    const texto = turns.map((t) => (t.role === 'user' ? 'Denni: ' : t.role === 'assistant' ? 'Pancha: ' : '') + t.text).join('\n');
+    if (!texto.trim()) return;
+    let resumen = '';
+    try {
+      if (getApiKey()) resumen = await this.gemini.summarize(texto);
+    } catch (_) {
+      resumen = '';
+    }
+    if (!resumen) {
+      // Sin clave o sin señal: al menos guarda de qué se habló, sin inventar.
+      const ultimo = turns.filter((t) => t.role === 'user').slice(-2).map((t) => t.text.slice(0, 90)).join(' / ');
+      if (!ultimo) return;
+      resumen = 'Charla del ' + fechaCorta() + '. Temas: ' + ultimo;
+    }
+    const limpio = resumen.replace(/\[\[[\s\S]*?\]\]/g, '').trim().slice(0, 600);
+    if (!limpio) return;
+    addNote('Resumen del ' + fechaCorta() + ': ' + limpio, 'info', this.mode);
+    this.#afterMemoryChange();
+  }
+
+  // ---------- respaldar y restaurar la memoria ----------
+
+  #exportMemory() {
+    const data = {
+      app: 'pancha',
+      version: this.config.appVersion || '',
+      exported_at: new Date().toISOString(),
+      memories: listNotes(),
+      personality: getCustomPersonality() || ''
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const nombre = 'pancha-memoria-' + fechaCorta().replace(/[^0-9]/g, '') + '.json';
+    this.#downloadBlob(blob, nombre);
+    this.#setStatus('Bajé el respaldo como ' + nombre + '.');
+    if (this.el.updateMsg) {
+      this.el.updateMsg.textContent = 'Respaldo bajado: ' + nombre + '. Puedes guardarlo en tu Drive o mandártelo por correo.';
+      this.el.updateMsg.className = 'keyMsg ok';
+    }
+  }
+
+  async #importMemory() {
+    const file = this.el.memoryImport && this.el.memoryImport.files && this.el.memoryImport.files[0];
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      const lista = Array.isArray(data) ? data : (data.memories || []);
+      let sumados = 0;
+      for (const item of lista) {
+        if (!item || !item.text) continue;
+        const antes = listNotes().length;
+        addNote(item.text, item.kind, item.mode || '');
+        if (listNotes().length > antes) sumados += 1;
+      }
+      if (data && data.personality) saveCustomPersonality(data.personality);
+      this.#afterMemoryChange();
+      this.#setStatus('Restauré ' + sumados + ' recuerdos del respaldo.');
+    } catch (_) {
+      this.#setStatus('No pude leer ese archivo de respaldo.', true);
+    }
+    this.el.memoryImport.value = '';
+  }
+
   // ---------- actualizar la app ----------
 
   async #forceUpdate() {
@@ -1392,6 +1489,12 @@ function vibrate(ms) {
   try {
     if (navigator.vibrate) navigator.vibrate(ms);
   } catch (_) { /* sin vibración */ }
+}
+
+function fechaCorta() {
+  const d = new Date();
+  const dos = (n) => String(n).padStart(2, '0');
+  return dos(d.getDate()) + '-' + dos(d.getMonth() + 1) + '-' + d.getFullYear();
 }
 
 function modePhrase(id) {

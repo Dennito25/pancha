@@ -63,6 +63,22 @@ export class GeminiClient {
   }
 
   // La app le pasa el prompt armado (reglas fijas + personalidad + notas).
+  // Resume una conversación en pocas palabras, para no perder el hilo al borrar el chat.
+  async summarize(lines) {
+    if (!this.apiKey) throw new ApiError('Falta la clave de Google AI Studio.', { code: 'NO_KEY' });
+    const texto = String(lines || '').trim().slice(0, 6000);
+    if (!texto) return '';
+    const body = {
+      model: this.config.chatModels[0],
+      input: 'Resume en 3 o 4 frases cortas lo que se habló, en español de Chile con tuteo y sin voseo. ' +
+        'Guarda solo lo que sirva para acordarse después: qué se conversó, qué quedó pendiente y qué datos dio él. ' +
+        'Sin saludos, sin opiniones, sin inventar nada.\n\nCONVERSACIÓN:\n' + texto,
+      generation_config: { temperature: 0.2 }
+    };
+    const json = await this.#post('/interactions', body, null, null, 1);
+    return extractText(json).trim();
+  }
+
   setVoiceStyle(style) {
     const base = this.baseVoiceStyle || this.config.voiceStyle || 'conversación relajada';
     this.config.voiceStyle = style ? (base + ', ' + style) : base;
