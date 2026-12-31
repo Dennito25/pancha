@@ -19,6 +19,12 @@ export class GeminiClient {
   constructor(config) {
     this.config = config;
     this.apiKey = '';
+    this.systemPrompt = config.systemPrompt || '';
+  }
+
+  // La app le pasa el prompt armado (reglas fijas + personalidad + notas).
+  setSystemPrompt(prompt) {
+    if (typeof prompt === 'string' && prompt.trim()) this.systemPrompt = prompt;
   }
 
   setApiKey(key) {
@@ -47,7 +53,7 @@ export class GeminiClient {
       const body = {
         model: model,
         input: input,
-        system_instruction: this.config.systemPrompt,
+        system_instruction: this.systemPrompt,
         generation_config: { max_output_tokens: 800, thinking_level: 'low' }
       };
       if (search) body.tools = buildTools();
@@ -226,7 +232,7 @@ export class GeminiClient {
           return { text: item.text };
         });
         const json = await this.#postLegacy('/models/' + model + ':generateContent', {
-          system_instruction: { parts: [{ text: this.config.systemPrompt }] },
+          system_instruction: { parts: [{ text: this.systemPrompt }] },
           contents: [{ role: 'user', parts: parts }],
           generationConfig: { maxOutputTokens: 800 }
         }, signal);

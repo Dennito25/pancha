@@ -6,6 +6,8 @@ import { Player } from './player.js';
 import { Conversation } from './conversation.js';
 import { stripLinks } from './search.js';
 import { getApiKey, saveApiKey, getTheme, setTheme, applyTheme } from './settings.js';
+import { buildSystemPrompt, getCustomPersonality, saveCustomPersonality, resetPersonality, DEFAULT_PERSONALITY } from './personality.js';
+import { listNotes, addNote, removeNote, clearNotes } from './memory.js';
 
 const HANDS_FREE_KEY = 'pancha.handsFree';
 
@@ -17,8 +19,10 @@ export class UI {
     this.player = new Player({ onState: (state) => this.#onPlayerState(state) });
     this.recorder = new Recorder({
       maxSeconds: config.maxRecordingSeconds,
-      silenceThreshold: config.silenceThreshold
+      silenceThreshold: config.silenceThreshold,
+      onTooMuchSilence: () => this.#onTooMuchSilence()
     });
+    this.wakeLock = null;
     this.state = 'idle';
     this.busy = false;
     this.handsFree = false;
@@ -59,7 +63,18 @@ export class UI {
       closeSettings: byId('closeSettings'),
       actions: byId('replyActions'),
       shorter: byId('shorterBtn'),
-      repeatAsk: byId('repeatAskBtn')
+      repeatAsk: byId('repeatAskBtn'),
+      tabs: Array.from(document.querySelectorAll('.tab')),
+      panels: Array.from(document.querySelectorAll('.tabPanel')),
+      personaInput: byId('personaInput'),
+      personaSave: byId('personaSave'),
+      personaReset: byId('personaReset'),
+      personaMsg: byId('personaMsg'),
+      memoryList: byId('memoryList'),
+      memoryInput: byId('memoryInput'),
+      memoryAdd: byId('memoryAdd'),
+      memoryClear: byId('memoryClear'),
+      done: byId('doneBtn')
     };
 
     const name = this.config.assistantName;
@@ -74,6 +89,7 @@ export class UI {
 
     const key = getApiKey();
     if (key) this.gemini.setApiKey(key);
+    this.#refreshPrompt();
 
     this.#restore();
 
@@ -88,6 +104,7 @@ export class UI {
     this.el.replay.addEventListener('click', () => this.player.replay());
     this.el.pause.addEventListener('click', () => this.player.toggle());
     this.el.hands.addEventListener('click', () => this.#setHandsFree(!this.handsFree));
+    this.el.done.addEventListener('click', () => this.#stopEverything());
     this.el.settingsBtn.addEventListener('click', () => this.#openSettings());
     this.el.closeSettings.addEventListener('click', () => this.#closeSettings());
     this.el.themeBtn.addEventListener('click', () => {
@@ -116,6 +133,17 @@ export class UI {
       this.#renderButtons();
     });
 
+    for (const tab of this.el.tabs) {
+      tab.addEventListener('click', () => this.#showTab(tab.getAttribute('data-tab')));
+    }
+    this.el.personaSave.addEventListener('click', () => this.#savePersonality());
+    this.el.personaReset.addEventListener('click', () => this.#resetPersonality());
+    this.el.memoryAdd.addEventListener('click', () => this.#addNote());
+    this.el.memoryInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); this.#addNote(); }
+    });
+    this.el.memoryClear.addEventListener('click', () => this.#clearNotes());
+
     this.el.shorter.addEventListener('click', () => this.#askShorter());
     this.el.repeatAsk.addEventListener('click', () => this.#askAgain());
 
@@ -131,6 +159,7 @@ export class UI {
     });
 
     document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && this.handsFree) this.#acquireWakeLock();
       if (document.hidden) {
         this.#clearListenTimer();
         if (this.recorder.isRecording) {
@@ -226,6 +255,11 @@ export class UI {
     this.el.textInput.value = '';
     this.lastAudio = '';
     this.#addTurn('user', text);
+    if (/^\s*(listo|chao|chau|cállate|callate|para|ya basta|basta|silencio)\b/i.test(text)) {
+      this.#stopEverything();
+      this.#addTurn('assistant', 'Ya, listo. Cualquier cosa me tocas el micrófono.');
+      return;
+    }
     this.#setState('thinking');
     this.#setStatus('Un segundo…');
     this.busy = true;
@@ -244,12 +278,20 @@ export class UI {
         search: payload.search !== false,
         previousInteractionId: this.conversation.interactionId
       });
+      const wantsEnd = /\[fin\]/i.test(result.text);
+      const cleanText = result.text.replace(/\[fin\]/ig, '').trim();
+      result.text = cleanText || result.text;
       this.conversation.interactionId = result.interactionId || this.conversation.interactionId;
       this.conversation.save();
       this.conversation.add('assistant', result.text, { links: result.links || [], searched: !!result.searched });
       this.#addTurn('assistant', result.text, { links: result.links || [], searched: !!result.searched });
       ok = true;
       await this.#speak(result.text);
+      if (wantsEnd) {
+        this.#setHandsFree(false, true);
+        this.#setStatus('Listo, cortamos. Toca el micrófono cuando quieras seguir.');
+        this.errorLock = true;
+      }
     } catch (error) {
       this.#showError(error);
     } finally {
@@ -304,7 +346,48 @@ export class UI {
         ? 'Manos libres activado: después de contestar vuelvo a escuchar sola.'
         : 'Manos libres desactivado.');
     }
-    if (!this.handsFree) this.#clearListenTimer();
+    if (this.handsFree) {
+      this.#acquireWakeLock();
+      this.#setStatus('Manos libres: habla no más, yo corto sola. Toca "Listo, cortar" para parar.');
+    } else {
+      this.#clearListenTimer();
+      this.#releaseWakeLock();
+    }
+    this.#renderButtons();
+  }
+
+  // ---------- cortar todo ----------
+
+  #stopEverything() {
+    this.#clearListenTimer();
+    this.#releaseWakeLock();
+    try { this.recorder.cancel(); } catch (_) {}
+    try { this.player.stop(); } catch (_) {}
+    this.#setHandsFree(false, true);
+    this.busy = false;
+    this.errorLock = true;
+    this.streak = 0;
+    this.#setState('idle');
+    this.#setStatus('Listo, cortamos. Toca el micrófono cuando quieras seguir.');
+    vibrate([20, 60, 20]);
+  }
+
+  async #acquireWakeLock() {
+    try {
+      if (!('wakeLock' in navigator) || this.wakeLock) return;
+      this.wakeLock = await navigator.wakeLock.request('screen');
+      this.wakeLock.addEventListener('release', () => { this.wakeLock = null; });
+    } catch (_) { /* sin wake lock: la app funciona igual */ }
+  }
+
+  #releaseWakeLock() {
+    try { if (this.wakeLock) this.wakeLock.release(); } catch (_) {}
+    this.wakeLock = null;
+  }
+
+  #onTooMuchSilence() {
+    this.#stopEverything();
+    this.#setStatus('No te escuché nada, así que corté el manos libres.', true);
   }
 
   #maybeListenAgain() {
@@ -413,17 +496,22 @@ export class UI {
     if (state === 'listening') {
       dot.classList.add('live');
       this.el.mic.classList.add('listening');
+      vibrate(40);
     } else if (state === 'thinking') {
+      vibrate([25, 70, 25]);
       dot.classList.add('think');
       this.el.mic.classList.add('busy');
       this.el.mic.disabled = true;
     } else if (state === 'speaking') {
       dot.classList.add('talk');
+      vibrate(12);
     }
     this.#renderButtons();
   }
 
   #renderButtons() {
+    const showDone = this.handsFree || this.state === 'listening' || this.state === 'speaking' || this.state === 'thinking';
+    if (this.el.done) this.el.done.hidden = !showDone;
     const hasAudio = this.player.hasAudio;
     this.el.replay.disabled = !hasAudio;
     this.el.pause.disabled = !hasAudio;
@@ -450,11 +538,107 @@ export class UI {
 
   // ---------- ajustes ----------
 
+  // ---------- personalidad y carpeta ----------
+
+  #refreshPrompt() {
+    try {
+      this.gemini.setSystemPrompt(buildSystemPrompt({ notes: listNotes() }));
+    } catch (error) {
+      console.error('Personalidad:', error);
+    }
+  }
+
+  #showTab(name) {
+    for (const tab of this.el.tabs) tab.classList.toggle('active', tab.getAttribute('data-tab') === name);
+    for (const panel of this.el.panels) panel.hidden = panel.getAttribute('data-panel') !== name;
+  }
+
+  #savePersonality() {
+    const text = (this.el.personaInput.value || '').trim();
+    const okSaved = saveCustomPersonality(text);
+    if (!okSaved) {
+      this.el.personaMsg.textContent = 'No pude guardarla. Revisa que el navegador deje guardar datos.';
+      this.el.personaMsg.className = 'keyMsg bad';
+      return;
+    }
+    this.#refreshPrompt();
+    this.el.personaMsg.textContent = text ? 'Personalidad guardada.' : 'Quedó la personalidad original.';
+    this.el.personaMsg.className = 'keyMsg ok';
+    this.#setStatus('Personalidad actualizada.');
+  }
+
+  #resetPersonality() {
+    resetPersonality();
+    this.el.personaInput.value = DEFAULT_PERSONALITY;
+    this.#refreshPrompt();
+    this.el.personaMsg.textContent = 'Volvió a la personalidad original de Pancha.';
+    this.el.personaMsg.className = 'keyMsg ok';
+  }
+
+  #renderMemory() {
+    const notes = listNotes();
+    const box = this.el.memoryList;
+    box.innerHTML = '';
+    if (!notes.length) {
+      const empty = document.createElement('p');
+      empty.className = 'memoryEmpty';
+      empty.textContent = 'Todavía no hay nada guardado.';
+      box.appendChild(empty);
+      return;
+    }
+    for (const note of notes.slice().reverse()) {
+      const row = document.createElement('div');
+      row.className = 'memoryItem';
+      const txt = document.createElement('div');
+      txt.className = 'txt';
+      txt.textContent = note.text;
+      const when = document.createElement('span');
+      when.className = 'when';
+      when.textContent = new Date(note.at || Date.now()).toLocaleString('es-CL', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+      txt.appendChild(when);
+      const del = document.createElement('button');
+      del.className = 'memoryDel';
+      del.type = 'button';
+      del.setAttribute('aria-label', 'Borrar');
+      del.textContent = '✕';
+      del.addEventListener('click', () => {
+        removeNote(note.id);
+        this.#renderMemory();
+        this.#refreshPrompt();
+      });
+      row.appendChild(txt);
+      row.appendChild(del);
+      box.appendChild(row);
+    }
+  }
+
+  #addNote() {
+    const text = (this.el.memoryInput.value || '').trim();
+    if (!text) return;
+    addNote(text, 'nota');
+    this.el.memoryInput.value = '';
+    this.#renderMemory();
+    this.#refreshPrompt();
+    this.#setStatus('Guardado en la carpeta.');
+  }
+
+  #clearNotes() {
+    clearNotes();
+    this.#renderMemory();
+    this.#refreshPrompt();
+    this.#setStatus('Borré la carpeta.');
+  }
+
   #openSettings(message = '') {
     this.el.keyInput.value = getApiKey();
     this.el.keyInput.type = 'password';
     this.el.keyShow.textContent = 'Ver';
     this.#keyMessage(message, '');
+    this.el.personaInput.value = getCustomPersonality() || DEFAULT_PERSONALITY;
+    this.el.personaMsg.textContent = getCustomPersonality() ? 'Tienes una personalidad propia guardada.' : 'Está la personalidad original de Pancha.';
+    this.el.personaMsg.className = 'keyMsg';
+    this.#renderMemory();
+    this.#showTab('key');
     this.el.sheet.hidden = false;
   }
 

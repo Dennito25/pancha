@@ -6,11 +6,12 @@ import { bytesToBase64, wavHeader } from './gemini.js';
 const TARGET_RATE = 16000; // 16 kHz mono: se entiende igual y pesa poco
 
 export class Recorder {
-  constructor({ maxSeconds = 30, silenceThreshold = 0.012, autoStop = null, onAutoStop = null } = {}) {
+  constructor({ maxSeconds = 30, silenceThreshold = 0.012, autoStop = null, onAutoStop = null, onTooMuchSilence = null } = {}) {
     this.maxSeconds = maxSeconds;
     this.silenceThreshold = silenceThreshold;
     this.autoStop = autoStop;          // { silenceToStopMs, minSpeechMs }
     this.onAutoStop = onAutoStop;      // se llama cuando corta sola
+    this.onTooMuchSilence = onTooMuchSilence; // se llama si pasa mucho rato sin que hable
     this.recorder = null;
     this.stream = null;
     this.chunks = [];
@@ -66,6 +67,7 @@ export class Recorder {
 
       let spokeMs = 0;
       let silenceMs = 0;
+      let totalSilenceMs = 0;
       const silenceToStop = (this.autoStop && this.autoStop.silenceToStopMs) || 1300;
       const minSpeech = (this.autoStop && this.autoStop.minSpeechMs) || 350;
       const loud = 0.02;
@@ -82,8 +84,16 @@ export class Recorder {
         if (rms > loud) {
           spokeMs += 120;
           silenceMs = 0;
+          totalSilenceMs = 0;
         } else {
           silenceMs += 120;
+          totalSilenceMs += 120;
+        }
+        const idleLimit = (this.autoStop && this.autoStop.silenceWithoutSpeechMs) || 0;
+        if (idleLimit && totalSilenceMs >= idleLimit) {
+          this.#stopWatching();
+          if (typeof this.onTooMuchSilence === 'function') this.onTooMuchSilence();
+          return;
         }
         if (spokeMs >= minSpeech && silenceMs >= silenceToStop) {
           this.#stopWatching();

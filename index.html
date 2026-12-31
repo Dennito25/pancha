@@ -64,6 +64,7 @@
     </button>
   </footer>
 
+  <button id="doneBtn" class="doneBtn" type="button" hidden>Listo, cortar</button>
   <button id="typeBtn" class="typeBtn" type="button">Escribir en vez de hablar</button>
 </div>
 
@@ -71,26 +72,60 @@
   <div class="sheetInner">
     <h2>Configuración</h2>
 
-    <label for="keyInput">Clave de Google AI Studio</label>
-    <div class="keyRow">
-      <input id="keyInput" type="password" placeholder="Pega tu clave aquí" autocomplete="off" spellcheck="false">
-      <button id="keyShow" type="button" class="miniBtn">Ver</button>
+    <div class="tabs" role="tablist">
+      <button class="tab active" type="button" data-tab="key" role="tab">Clave</button>
+      <button class="tab" type="button" data-tab="persona" role="tab">Personalidad</button>
+      <button class="tab" type="button" data-tab="folder" role="tab">Mi carpeta</button>
     </div>
-    <p class="hint">Queda guardada solo en este teléfono. No va a la página ni a ningún servidor nuestro.</p>
-    <div class="sheetActions">
-      <button id="keySave" type="button" class="primaryBtn">Guardar clave</button>
-      <button id="keyTest" type="button" class="ghostBtn">Probar la clave</button>
+
+    <div class="tabPanel" data-panel="key">
+      <label for="keyInput">Clave de Google AI Studio</label>
+      <div class="keyRow">
+        <input id="keyInput" type="password" placeholder="Pega tu clave aquí" autocomplete="off" spellcheck="false">
+        <button id="keyShow" type="button" class="miniBtn">Ver</button>
+      </div>
+      <p class="hint">Queda guardada solo en este teléfono. No va a la página ni a ningún servidor nuestro.</p>
+      <div class="sheetActions">
+        <button id="keySave" type="button" class="primaryBtn">Guardar clave</button>
+        <button id="keyTest" type="button" class="ghostBtn">Probar la clave</button>
+      </div>
+      <p id="keyMsg" class="keyMsg"></p>
+      <p class="hint">Para conseguir una clave gratis: <strong>aistudio.google.com/apikey</strong></p>
+      <hr>
+      <div class="sheetActions">
+        <button id="clearChat" type="button" class="ghostBtn">Borrar la conversación</button>
+      </div>
     </div>
-    <p id="keyMsg" class="keyMsg"></p>
 
-    <p class="hint">Para conseguir una clave gratis: <strong>aistudio.google.com/apikey</strong></p>
+    <div class="tabPanel" data-panel="persona" hidden>
+      <label for="personaInput">Personalidad y reglas de la asistente</label>
+      <textarea id="personaInput" rows="10" spellcheck="true" placeholder="Escribe cómo quieres que sea y qué reglas debe seguir"></textarea>
+      <p class="hint">Esto es lo que la app le pasa al modelo. Puedes cambiarlo entero o agregarle reglas cuando quieras.</p>
+      <p class="hint">Las reglas de idioma (español de Chile, tuteo, nada de voseo) y las respuestas cortas van siempre, aunque cambies esto.</p>
+      <div class="sheetActions">
+        <button id="personaSave" type="button" class="primaryBtn">Guardar personalidad</button>
+        <button id="personaReset" type="button" class="ghostBtn">Volver a la original</button>
+      </div>
+      <p id="personaMsg" class="keyMsg"></p>
+    </div>
 
-    <hr>
-    <div class="sheetActions">
-      <button id="clearChat" type="button" class="ghostBtn">Borrar la conversación</button>
+    <div class="tabPanel" data-panel="folder" hidden>
+      <label>Lo que ella guarda en el teléfono</label>
+      <div id="memoryList" class="memoryList"></div>
+      <div class="keyRow memoryRow">
+        <input id="memoryInput" type="text" placeholder="Escribe algo para que lo guarde" autocomplete="off">
+        <button id="memoryAdd" type="button" class="miniBtn">Agregar</button>
+      </div>
+      <div class="sheetActions">
+        <button id="memoryClear" type="button" class="ghostBtn">Borrar todo</button>
+      </div>
+      <p class="hint">Todo esto queda solo en el teléfono y lo puedes borrar cuando quieras.</p>
+    </div>
+
+    <div class="sheetActions footerActions">
       <button id="closeSettings" type="button" class="primaryBtn">Listo</button>
     </div>
-    <p class="hint small">Asistente: <strong id="nameInSettings">Pancha</strong> · voz Sulafat · conversación por voz con búsqueda en internet</p>
+    <p class="hint small">Asistente: <strong id="nameInSettings">Pancha</strong> · voz Sulafat</p>
   </div>
 </section>
 

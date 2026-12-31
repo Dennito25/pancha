@@ -324,3 +324,66 @@ hr { border: none; border-top: 1px solid var(--line); margin: 20px 0 4px; }
   .micBtn { width: 124px; height: 124px; }
   .micBtn svg { width: 52px; height: 52px; }
 }
+
+/* ---- pestañas de configuración ---- */
+.tabs { display: flex; gap: 6px; margin-bottom: 16px; background: var(--bg-soft); padding: 5px; border-radius: 16px; }
+.tab {
+  flex: 1;
+  padding: 11px 8px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+.tab.active { background: var(--card); color: var(--text); box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+.tabPanel[hidden] { display: none; }
+#personaInput {
+  width: 100%;
+  min-height: 190px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  font-size: 0.98rem;
+  line-height: 1.45;
+  font-family: inherit;
+  resize: vertical;
+}
+.memoryList { display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto; }
+.memoryEmpty { color: var(--text-soft); font-size: 0.9rem; padding: 10px 2px; }
+.memoryItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  font-size: 0.94rem;
+}
+.memoryItem .txt { flex: 1; word-break: break-word; }
+.memoryItem .when { display: block; color: var(--text-soft); font-size: 0.75rem; margin-top: 4px; }
+.memoryDel {
+  border: none; background: transparent; color: var(--danger);
+  font-size: 1.1rem; line-height: 1; padding: 2px 4px;
+}
+.memoryRow { margin-top: 10px; }
+.footerActions { margin-top: 22px; }
+
+/* ---- botón para cortar el manos libres ---- */
+.doneBtn {
+  width: 100%;
+  padding: 16px;
+  border-radius: 18px;
+  border: none;
+  background: var(--danger);
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.doneBtn[hidden] { display: none; }
+.doneBtn:active { transform: scale(0.99); }

@@ -30,7 +30,8 @@ export const CONFIG = {
     silenceToStopMs: 1300,   // cuánto silencio espera para cortar sola
     minSpeechMs: 350,        // cuánto tiene que hablar para que cuente
     pauseBeforeListeningMs: 450,
-    maxTurnsInARow: 12       // por si se queda sola escuchando, se detiene
+    maxTurnsInARow: 12,      // por si se queda sola escuchando, se detiene
+    silenceWithoutSpeechMs: 9000 // si no dice nada en este rato, corta sola
   },
 
   // Saludos según la hora (modo manos libres y al abrir la app).
@@ -72,6 +73,7 @@ export const CONFIG = {
     '- Tu respuesta se escucha en voz alta y también se muestra como texto, así que escribe solo lo que dirías hablando: sin markdown, sin viñetas, sin emojis, sin listas.',
     '- No repitas la pregunta antes de responder.',
     '- Si el audio se escucha mal o no se entiende, dilo en una frase y pídele que lo repita.',
-    '- A veces toma tú la iniciativa: comenta algo o pregunta algo para que la conversación siga.'
+    '- A veces toma tú la iniciativa: comenta algo o pregunta algo para que la conversación siga.',
+    '- Si Denni te pide cortar la conversación (dice "listo", "chao", "cállate", "para" o algo parecido), despídete en una frase corta y empieza esa respuesta con la etiqueta [fin].'
   ].join('\n')
 };
