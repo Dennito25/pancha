@@ -4,6 +4,7 @@
 
 const WIKI = 'https://es.wikipedia.org/w/api.php';
 const DDG = 'https://api.duckduckgo.com/';
+const SERPER = 'https://google.serper.dev/search';
 const TIMEOUT_MS = 8000;
 
 const conTiempo = async (url, signal) => {
@@ -74,12 +75,67 @@ async function buscarDuckDuckGo(consulta, signal) {
   return items;
 }
 
+// Buscador de verdad (Serper: resultados de Google). Es opcional: solo se usa
+// si hay clave guardada. Devuelve resultados con su link, o el motivo del fallo.
+async function buscarSerper(consulta, clave, signal) {
+  const res = await fetch(SERPER, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-API-KEY': clave },
+    body: JSON.stringify({ q: consulta, num: 5, gl: 'cl', hl: 'es' }),
+    signal: signal || undefined
+  });
+  if (!res.ok) {
+    const motivo = res.status === 401 || res.status === 403 ? 'clave'
+      : (res.status === 429 || res.status === 402 ? 'sin-cupo' : 'error');
+    const error = new Error('Buscador: HTTP ' + res.status);
+    error.motivo = motivo;
+    error.status = res.status;
+    throw error;
+  }
+  const json = await res.json();
+  const items = [];
+  const respuesta = json && json.answerBox;
+  if (respuesta && (respuesta.answer || respuesta.snippet)) {
+    items.push({
+      title: respuesta.title || 'Respuesta de Google',
+      snippet: recortar(respuesta.answer || respuesta.snippet, 300),
+      url: respuesta.link || '',
+      source: 'Google (Serper)'
+    });
+  }
+  const conocimiento = json && json.knowledgeGraph;
+  if (conocimiento && conocimiento.description) {
+    items.push({
+      title: conocimiento.title || 'Google',
+      snippet: recortar(conocimiento.description, 320),
+      url: conocimiento.descriptionLink || conocimiento.website || '',
+      source: 'Google (Serper)'
+    });
+  }
+  for (const r of (json && json.organic) || []) {
+    if (!r || !r.link) continue;
+    items.push({
+      title: r.title || 'Resultado',
+      snippet: recortar(r.snippet || '', 320),
+      url: r.link,
+      source: 'Google (Serper)'
+    });
+    if (items.length >= 4) break;
+  }
+  return items.filter((i) => i.snippet);
+}
+
+// ¿La pregunta pide un dato que cambia con los días? Ahí conviene el buscador de verdad.
+export function needsFreshResults(consulta) {
+  return /\b(hoy|ahora|ayer|mañana|manana|estos días|estos dias|último|ultimo|última|ultima|precio|cuánto está|cuanto esta|cuánto sale|cuanto sale|a cómo|a como|dólar|dolar|clima|tiempo|temperatura|noticias|resultado|partido|cotización|cotizacion)\b/i.test(String(consulta || ''));
+}
+
 /**
  * Busca en las fuentes gratis.
  * @returns {Promise<{items: Array, source: string, reason: string}>}
  * reason: 'ok' (hay datos), 'vacio' (no encontró nada), 'red' (no se pudo conectar)
  */
-export async function searchWeb(consulta, { signal = null } = {}) {
+export async function searchWeb(consulta, { signal = null, searchKey = '' } = {}) {
   const limpio = String(consulta || '').trim();
   if (!limpio) return { items: [], source: '', reason: 'vacio' };
 
@@ -102,8 +158,30 @@ export async function searchWeb(consulta, { signal = null } = {}) {
   }
 
   items = items.filter((i) => i.snippet).slice(0, 4);
-  const reason = items.length ? 'ok' : (falloRed === intentos ? 'red' : 'vacio');
-  return { items, source: items.length ? items[0].source : '', reason };
+  let reason = items.length ? 'ok' : (falloRed === intentos ? 'red' : 'vacio');
+  let provider = items.length ? items[0].source : '';
+
+  // Buscador de verdad: solo si hay clave y (no encontraron nada o el dato es del día).
+  const clave = String(searchKey || '').trim();
+  if (clave && (!items.length || needsFreshResults(limpio))) {
+    try {
+      const deGoogle = await buscarSerper(limpio, clave, signal);
+      if (deGoogle.length) {
+        const vistos = new Set(deGoogle.map((i) => i.url));
+        items = deGoogle.concat(items.filter((i) => !i.url || !vistos.has(i.url))).slice(0, 4);
+        provider = 'Google (Serper)';
+        reason = 'ok';
+      }
+    } catch (error) {
+      // Si el buscador falla, queda lo que haya de las fuentes gratis.
+      if (!items.length) {
+        reason = (error && error.motivo) ? error.motivo : 'red';
+        provider = '';
+      }
+    }
+  }
+
+  return { items, source: provider, reason };
 }
 
 // Texto que se le pasa al modelo con lo encontrado, bien marcado y con la fuente.

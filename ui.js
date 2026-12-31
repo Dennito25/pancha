@@ -8,7 +8,7 @@ import { stripLinks, looksLikeSearchRequest } from './search.js';
 import { VoiceListener, speechSupported } from './speech.js';
 import { findChileanVoice, voiceLabel, watchVoices } from './voice.js';
 import { searchWeb, contextBlock } from './freesearch.js';
-import { getApiKey, saveApiKey, getTheme, setTheme, applyTheme } from './settings.js';
+import { getApiKey, saveApiKey, getTheme, setTheme, applyTheme, getSearchKey, saveSearchKey } from './settings.js';
 import { MODES, MODE_ORDER, getMode, detectMode, DEFAULT_MODE } from './modes.js';
 import { parseRide, describeRide, ridePayload, sendRide, enqueue, getSyncKey, saveSyncKey, readQueue } from './rides.js';
 import { buildSystemPrompt, getCustomPersonality, saveCustomPersonality, resetPersonality, DEFAULT_PERSONALITY } from './personality.js';
@@ -86,6 +86,9 @@ export class UI {
       keyTest: byId('keyTest'),
       pingBtn: byId('pingBtn'),
       pingMsg: byId('pingMsg'),
+      searchKeyInput: byId('searchKeyInput'),
+      searchKeySave: byId('searchKeySave'),
+      searchKeyMsg: byId('searchKeyMsg'),
       keyMsg: byId('keyMsg'),
       clearChat: byId('clearChat'),
       closeSettings: byId('closeSettings'),
@@ -222,6 +225,12 @@ export class UI {
     this.el.keySave.addEventListener('click', () => this.#saveKeyFromSheet());
     this.el.keyTest.addEventListener('click', () => this.#testKeyFromSheet());
     if (this.el.pingBtn) this.el.pingBtn.addEventListener('click', () => this.#pingConnection());
+    if (this.el.searchKeySave) {
+      this.el.searchKeySave.addEventListener('click', () => this.#saveSearchKeyFromSheet());
+      const guardada = getSearchKey();
+      if (guardada) this.el.searchKeyInput.value = guardada;
+      this.#searchKeyMessage(guardada ? 'Buscador conectado.' : 'Sin buscador: solo Wikipedia y DuckDuckGo.', guardada ? 'ok' : '');
+    }
     window.addEventListener('offline', () => this.#setStatus('Se cortó la conexión. Revisa el wifi o los datos.', true));
     window.addEventListener('online', () => this.#setStatus('Volvió la conexión.'));
 
@@ -689,7 +698,7 @@ export class UI {
       let busqueda = null;
       if (quiereBuscar) {
         this.#setStatus('Buscando…');
-        busqueda = await searchWeb(payload.text || '');
+        busqueda = await searchWeb(payload.text || '', { searchKey: getSearchKey() });
         if (busqueda.items.length) searchContext = contextBlock(payload.text || '', busqueda.items);
       }
       const result = await this.gemini.ask({
@@ -704,7 +713,7 @@ export class UI {
         result.searched = !!searchContext;
         result.searchSource = searchContext ? busqueda.source : '';
         result.searchSkipped = !searchContext;
-        result.searchReason = searchContext ? '' : (busqueda && busqueda.reason === 'red' ? 'red' : 'vacio');
+        result.searchReason = searchContext ? '' : ((busqueda && busqueda.reason) || 'vacio');
         if (searchContext) {
           const links = busqueda.items.filter((i) => i.url).map((i) => ({ url: i.url, title: i.title }));
           result.links = (result.links || []).concat(links).slice(0, 4);
@@ -1003,9 +1012,11 @@ export class UI {
         const noSearch = document.createElement('span');
         noSearch.className = 'searchNote';
         const razon = extra.searchReason;
-        if (razon === 'vacio') {
-          noSearch.textContent = 'No encontré nada en la búsqueda';
-        } else if (razon === 'red') {
+        if (razon === 'clave') {
+          noSearch.textContent = 'El buscador rechazó la clave: revísala en Configuración';
+        } else if (razon === 'sin-cupo') {
+          noSearch.textContent = 'El buscador se quedó sin cupo';
+        } else if (razon === 'red' || razon === 'error') {
           noSearch.textContent = 'No pude buscar ahora';
         } else {
           noSearch.textContent = 'No encontré nada en la búsqueda';
@@ -1801,6 +1812,22 @@ export class UI {
     } finally {
       if (this.el.pingBtn) this.el.pingBtn.disabled = false;
     }
+  }
+
+  #saveSearchKeyFromSheet() {
+    const clave = (this.el.searchKeyInput.value || '').trim();
+    saveSearchKey(clave);
+    if (clave) {
+      this.#searchKeyMessage('Buscador guardado. Se usa solo cuando hace falta.', 'ok');
+    } else {
+      this.#searchKeyMessage('Buscador quitado. La búsqueda sigue con Wikipedia y DuckDuckGo.', '');
+    }
+  }
+
+  #searchKeyMessage(text, kind) {
+    if (!this.el.searchKeyMsg) return;
+    this.el.searchKeyMsg.textContent = text || '';
+    this.el.searchKeyMsg.className = 'keyMsg' + (kind ? ' ' + kind : '');
   }
 
   #keyMessage(text, kind) {

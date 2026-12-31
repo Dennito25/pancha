@@ -4,7 +4,7 @@
 export const CONFIG = {
   // Nombre de la asistente (aparece en la app). Se puede cambiar cuando quiera.
   assistantName: 'Pancha',
-  appVersion: 'v33',
+  appVersion: 'v34',
 
   // API de Google AI Studio (Gemini).
   apiBase: 'https://generativelanguage.googleapis.com/v1beta',
@@ -23,7 +23,7 @@ export const CONFIG = {
   retries: 1,
 
   // La búsqueda solo se usa cuando él la pide con estas palabras.
-  searchWords: /\b(busca|b[uú]scame|buscar|b[uú]squed|averigua|aver[ií]gua|averig[uü]e|googlea|en qu[eé] parte queda|d[oó]nde queda|d[oó]nde est[aá]|cu[aá]nto sale|cu[aá]nto cuesta|cu[aá]nto est[aá]|el tel[eé]fono|la direcci[oó]n|el horario|a qu[eé] hora abre|las noticias|[uú]ltima hora|precio de|la tarifa)\b/i,
+  searchWords: /\b(busca|b[uú]scame|buscar|b[uú]squed|averigua|aver[ií]gua|averig[uü]e|googlea|en qu[eé] parte queda|d[oó]nde queda|d[oó]nde est[aá]|cu[aá]nto sale|cu[aá]nto cuesta|cu[aá]nto est[aá]|a c[oó]mo est[aá]|el tel[eé]fono|la direcci[oó]n|el horario|a qu[eé] hora abre|las noticias|[uú]ltima hora|precio de|precio del|la tarifa|el clima|c[oó]mo va a estar el tiempo|el tiempo en)(?![a-záéíóúüñ])/i,
 
   // Modelo que pone la voz. El primero es el más rápido (ideal para conversar).
   ttsModels: ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview'],

@@ -2,6 +2,7 @@
 
 export const KEY_NAME = 'pancha.apiKey';
 export const THEME_NAME = 'pancha.theme';
+export const SEARCH_KEY_NAME = 'pancha.searchKey';
 
 function read(name) {
   try { return localStorage.getItem(name) || ''; } catch (_) { return ''; }
@@ -21,6 +22,20 @@ export function saveApiKey(key) {
 
 export function clearApiKey() {
   try { localStorage.removeItem(KEY_NAME); } catch (_) {}
+}
+
+// Clave del buscador (Serper). Es opcional: sin ella la app busca solo en
+// Wikipedia y DuckDuckGo.
+export function getSearchKey() {
+  return read(SEARCH_KEY_NAME).trim();
+}
+
+export function saveSearchKey(key) {
+  return write(SEARCH_KEY_NAME, String(key || '').trim());
+}
+
+export function clearSearchKey() {
+  try { localStorage.removeItem(SEARCH_KEY_NAME); } catch (_) {}
 }
 
 export function getTheme() {
