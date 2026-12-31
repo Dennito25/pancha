@@ -90,7 +90,9 @@ export async function searchWeb(consulta, { signal = null } = {}) {
   intentos += 1;
   try { items = await buscarWikipedia(limpio, signal); } catch (_) { falloRed += 1; }
 
-  if (items.length < 2) {
+  // DuckDuckGo también aporta cuando Wikipedia trae pocos datos: entre las dos
+  // fuentes se juntan hasta cuatro datos con su link.
+  if (items.length < 4) {
     intentos += 1;
     try {
       const ddg = await buscarDuckDuckGo(limpio, signal);
