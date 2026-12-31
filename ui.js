@@ -877,6 +877,13 @@ export class UI {
     if (lbl) lbl.textContent = this.memorize ? 'Memorizando' : 'Memorizar';
   }
 
+  // Confirma en voz alta lo que hizo con la memoria (no gasta llamada al modelo).
+  #confirmSpoken(text) {
+    const local = this.voiceMode === 'local' && findChileanVoice();
+    if (!local && !getApiKey()) return;
+    this.#speak(text).catch(() => {});
+  }
+
   #saveMemory(text, kind) {
     const note = addNote(text, kind);
     if (note) this.#afterMemoryChange();
@@ -897,9 +904,11 @@ export class UI {
       if (removed) {
         this.#addTurn('assistant', 'Listo, borré: "' + removed.text.slice(0, 70) + '".');
         this.#setStatus('Borré el último recuerdo guardado.');
+        this.#confirmSpoken('Listo, lo borré.');
       } else {
         this.#addTurn('assistant', 'No tengo nada guardado que borrar.');
         this.#setStatus('No había nada guardado.');
+        this.#confirmSpoken('No tengo nada guardado que borrar.');
       }
       vibrate(15);
       return true;
@@ -915,13 +924,14 @@ export class UI {
       if (!payload) {
         this.#addTurn('assistant', 'Dime qué quieres que guarde y lo anoto.');
         this.#setStatus('No me dijiste qué guardar.');
+        this.#confirmSpoken('Dime qué quieres que guarde y lo anoto.');
         return true;
       }
       const kind = looksLikeSpeech(payload) ? 'habla' : 'info';
       this.#saveMemory(payload, kind);
-      this.#addTurn('assistant', kind === 'habla'
-        ? 'Guardado, mi rey. Lo anoté en cómo hablas.'
-        : 'Guardado, mi rey.');
+      const frase = kind === 'habla' ? 'Guardado, mi rey. Lo anoté en cómo hablas.' : 'Guardado, mi rey.';
+      this.#addTurn('assistant', frase);
+      this.#confirmSpoken(frase);
       this.#setStatus('Guardado en Mi carpeta.');
       vibrate(20);
       return true;
