@@ -650,6 +650,15 @@ hr { border: none; border-top: 1px solid var(--line); margin: 20px 0 4px; }
   .topActions { gap: 6px; }
 }
 
+/* en pantallas angostas la barra de arriba se aprieta para que no se pisen los botones */
+@media (max-width: 400px) {
+  .topbar { gap: 6px; }
+  .brand { flex: 0 1 auto; min-width: 0; }
+  .brand h1 { font-size: 1.2rem; white-space: nowrap; }
+  .iconBtn { width: 38px; height: 38px; font-size: 0.95rem; }
+  .topActions { gap: 4px; }
+}
+
 /* ---- chip del modo en cada recuerdo ---- */
 .modeChip {
   align-self: flex-start;
