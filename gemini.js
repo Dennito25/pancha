@@ -15,6 +15,44 @@ export class ApiError extends Error {
 
 const NETWORK_MSG = 'No pude conectarme. Revisa tus datos o el wifi y prueba de nuevo.';
 
+// Esperas antes de reintentar cuando Google dice "muchas consultas" o "estoy con problemas".
+const RETRY_WAITS = [2000, 5000, 10000];
+
+const sleep = (ms, signal) => new Promise((resolve, reject) => {
+  const timer = setTimeout(resolve, ms);
+  if (signal) {
+    signal.addEventListener('abort', () => { clearTimeout(timer); reject(new ApiError('Cancelado', { code: 'ABORTED' })); }, { once: true });
+  }
+});
+
+// ¿Qué tipo de problema es? Sirve para decidir si vale la pena reintentar.
+export function classify(error) {
+  const status = (error && error.status) || 0;
+  const code = String((error && error.code) || '').toUpperCase();
+  const text = String((error && (error.raw || error.message)) || '').toLowerCase();
+
+  if (code === 'API_KEY_INVALID' || /api key not valid|api key expired/.test(text)) return 'key';
+  if (status === 403 || code === 'PERMISSION_DENIED' || code === 'SERVICE_DISABLED') return 'perm';
+  if (status === 429 || code === 'RESOURCE_EXHAUSTED') {
+    if (/per ?day|perday|daily|requests per day/.test(text)) return 'quota-day';
+    return 'quota-minute';
+  }
+  if (status === 503 || status === 502 || status === 504 || code === 'UNAVAILABLE') return 'overload';
+  if (status === 500) return 'overload';
+  if (status === 404) return 'model';
+  return 'other';
+}
+
+function isWorthRetrying(error) {
+  const kind = classify(error);
+  return kind === 'quota-minute' || kind === 'overload';
+}
+
+function isWorthAnotherModel(error) {
+  const kind = classify(error);
+  return kind === 'model' || kind === 'quota-minute' || kind === 'overload' || kind === 'quota-day';
+}
+
 export class GeminiClient {
   constructor(config) {
     this.config = config;
@@ -48,7 +86,10 @@ export class GeminiClient {
       input.push({ type: 'text', text: text });
     }
 
+    this.degraded = false;
     let lastError = null;
+    let switched = false;
+
     for (const model of this.config.chatModels) {
       const body = {
         model: model,
@@ -63,46 +104,47 @@ export class GeminiClient {
         const json = await this.#post('/interactions', body, signal);
         const reply = extractText(json);
         if (!reply) throw new ApiError('La respuesta vino vacía.', { code: 'EMPTY' });
-        return {
-          text: trimReply(reply, this.config.maxReplyChars),
-          interactionId: json.id || null,
-          model: model,
-          links: extractLinks(json),
-          searched: didSearch(json)
-        };
+        return this.#result(reply, json, model, switched);
       } catch (error) {
         lastError = error;
-        if (isModelProblem(error)) break;
-        // Si falló por el hilo de la conversación, se intenta de nuevo sin él
-        // (se pierde el contexto, pero él igual recibe respuesta).
-        if (previousInteractionId) {
+        if (error && (error.code === 'ABORTED' || error.name === 'AbortError')) throw error;
+
+        // Si falló por el hilo de la conversación, un intento más sin historial.
+        if (previousInteractionId && classify(error) === 'other') {
           try {
-            delete body.previous_interaction_id;
-            const json = await this.#post('/interactions', body, signal);
+            const retryBody = Object.assign({}, body);
+            delete retryBody.previous_interaction_id;
+            const json = await this.#post('/interactions', retryBody, signal);
             const reply = extractText(json);
-            if (reply) return {
-              text: trimReply(reply, this.config.maxReplyChars),
-              interactionId: json.id || null,
-              model: model,
-              links: extractLinks(json),
-              searched: didSearch(json)
-            };
+            if (reply) return this.#result(reply, json, model, true);
           } catch (second) {
             lastError = second;
-            if (!isModelProblem(second)) break;
+            if (second && (second.code === 'ABORTED' || second.name === 'AbortError')) throw second;
           }
-        } else {
-          break;
         }
+
+        if (!isWorthAnotherModel(lastError)) break;
+        switched = true; // probamos con otro modelo de respaldo
       }
     }
 
-    // Último recurso: la forma antigua de la API, por si la nueva no está disponible.
-    if (isModelProblem(lastError) || lastError?.code === 'EMPTY') {
+    // Último recurso: la forma antigua de la API.
+    if (isWorthAnotherModel(lastError) || (lastError && lastError.code === 'EMPTY')) {
       const legacy = await this.#askLegacy(input, signal);
       if (legacy) return legacy;
     }
     throw lastError || new ApiError('No pude obtener respuesta.', { code: 'UNKNOWN' });
+  }
+
+  #result(reply, json, model, switched) {
+    return {
+      text: trimReply(reply, this.config.maxReplyChars),
+      interactionId: json.id || null,
+      model: model,
+      links: extractLinks(json),
+      searched: didSearch(json),
+      degraded: !!(this.degraded || switched)
+    };
   }
 
   // ---------- voz ----------
@@ -113,6 +155,7 @@ export class GeminiClient {
    */
   async speak(text, { signal = null } = {}) {
     if (!this.apiKey) throw new ApiError('Falta la clave de Google AI Studio.', { code: 'NO_KEY' });
+    this.degraded = false;
     const clean = String(text || '').trim();
     if (!clean) throw new ApiError('No hay texto para leer.', { code: 'EMPTY' });
 
@@ -188,6 +231,24 @@ export class GeminiClient {
   // ---------- por dentro ----------
 
   async #post(path, body, signal) {
+    let lastError = null;
+    for (let attempt = 0; attempt <= RETRY_WAITS.length; attempt++) {
+      try {
+        const json = await this.#postOnce(path, body, signal);
+        if (attempt > 0) this.degraded = true; // se demoró, pero llegó
+        return json;
+      } catch (error) {
+        lastError = error;
+        if (error && error.name === 'AbortError') throw error;
+        if (error && error.code === 'ABORTED') throw error;
+        if (!isWorthRetrying(error) || attempt === RETRY_WAITS.length) throw error;
+        await sleep(RETRY_WAITS[attempt], signal);
+      }
+    }
+    throw lastError;
+  }
+
+  async #postOnce(path, body, signal) {
     let res;
     try {
       res = await fetch(this.config.apiBase + path, {
@@ -259,6 +320,20 @@ export class GeminiClient {
   }
 
   async #postLegacy(path, body, signal) {
+    let lastError = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await this.#postLegacyOnce(path, body, signal);
+      } catch (error) {
+        lastError = error;
+        if (!isWorthRetrying(error)) throw error;
+        await sleep(2000, signal);
+      }
+    }
+    throw lastError;
+  }
+
+  async #postLegacyOnce(path, body, signal) {
     let res;
     try {
       res = await fetch(this.config.apiBase + path, {

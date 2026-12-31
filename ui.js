@@ -1,6 +1,6 @@
 // ui.js — la pantalla: botones, estados, conversación, manos libres y búsqueda.
 
-import { GeminiClient } from './gemini.js';
+import { GeminiClient, classify } from './gemini.js';
 import { Recorder } from './recorder.js';
 import { Player } from './player.js';
 import { Conversation } from './conversation.js';
@@ -30,6 +30,7 @@ export class UI {
     this.streak = 0;
     this.errorLock = false;
     this.listenTimer = null;
+    this.voiceCache = new Map();
     this.el = {};
   }
 
@@ -283,8 +284,10 @@ export class UI {
       result.text = cleanText || result.text;
       this.conversation.interactionId = result.interactionId || this.conversation.interactionId;
       this.conversation.save();
-      this.conversation.add('assistant', result.text, { links: result.links || [], searched: !!result.searched });
-      this.#addTurn('assistant', result.text, { links: result.links || [], searched: !!result.searched });
+      const extra = { links: result.links || [], searched: !!result.searched, degraded: !!result.degraded };
+      this.conversation.add('assistant', result.text, extra);
+      this.#addTurn('assistant', result.text, extra);
+      if (result.degraded) this.#setStatus('Me demoré un poco, pero aquí estoy.');
       ok = true;
       await this.#speak(result.text);
       if (wantsEnd) {
@@ -324,9 +327,17 @@ export class UI {
   async #speak(text) {
     this.#setState('speaking');
     this.#setStatus('Hablando…');
+    const spoken = stripLinks(text);
+    const cacheKey = spoken.slice(0, 240);
     try {
-      const voice = await this.gemini.speak(stripLinks(text));
-      await this.player.play(voice.blob);
+      let blob = this.voiceCache.get(cacheKey);
+      if (!blob) {
+        const voice = await this.gemini.speak(spoken);
+        blob = voice.blob;
+        if (this.voiceCache.size >= 12) this.voiceCache.clear();
+        this.voiceCache.set(cacheKey, blob);
+      }
+      await this.player.play(blob);
       this.#renderButtons();
     } catch (error) {
       console.error('Voz:', error);
@@ -422,7 +433,7 @@ export class UI {
     if (restored && this.conversation.turns.length) {
       if (this.el.empty && this.el.empty.parentNode) this.el.empty.remove();
       for (const turn of this.conversation.turns) {
-        if (turn.role === 'assistant') this.#addTurn('assistant', turn.text, { links: turn.links || [], searched: !!turn.searched }, false);
+        if (turn.role === 'assistant') this.#addTurn('assistant', turn.text, { links: turn.links || [], searched: !!turn.searched, degraded: !!turn.degraded }, false);
         else if (turn.role === 'voice') this.#addTurn('voice', turn.text, {}, false);
         else this.#addTurn('user', turn.text, {}, false);
       }
@@ -454,6 +465,12 @@ export class UI {
         note.className = 'searchNote';
         note.textContent = 'Buscó en Google';
         div.appendChild(note);
+      }
+      if (extra && extra.degraded) {
+        const slow = document.createElement('span');
+        slow.className = 'searchNote';
+        slow.textContent = 'Me demoré un poco, pero aquí estoy';
+        div.appendChild(slow);
       }
       const links = (extra && extra.links) || [];
       if (links.length) div.appendChild(buildLinks(links));
@@ -749,19 +766,16 @@ function writeFlag(name, value) {
 function friendlyError(error) {
   const code = String((error && error.code) || '').toUpperCase();
   const status = (error && error.status) || 0;
-  const message = String((error && error.message) || '');
   if (code === 'NO_KEY') return 'Falta la clave. Toca el engranaje y pégala.';
-  if (code === 'API_KEY_INVALID' || /api key not valid|api key expired/i.test(message)) {
-    return 'La clave no sirve o está vencida. Revísala en Configuración.';
+  const kind = classify(error);
+  if (kind === 'key') return 'La clave no sirve o está vencida. Revísala en Configuración.';
+  if (kind === 'perm') return 'La clave no tiene permiso para este modelo. Revísala en AI Studio.';
+  if (kind === 'quota-day') {
+    return 'Se acabó la cuota de hoy de la clave gratuita. Mañana vuelve a funcionar; si no quieres esperar, puedes poner otra clave en Configuración.';
   }
-  if (code === 'PERMISSION_DENIED' || code === 'SERVICE_DISABLED' || status === 403) {
-    return 'La clave no tiene permiso para este modelo. Revísala en AI Studio.';
-  }
-  if (code === 'RESOURCE_EXHAUSTED' || status === 429) {
-    return 'Estoy recibiendo muchas consultas. Espera un momento y prueba otra vez.';
-  }
+  if (kind === 'quota-minute') return 'Google me pidió esperar un momento. Dale de nuevo en un ratito, ya casi vuelve.';
+  if (kind === 'overload') return 'Google está medio caído ahora. Prueba en un rato.';
   if (code === 'NETWORK') return 'No pude conectarme. Revisa tus datos o el wifi y prueba de nuevo.';
-  if (status === 400) return 'Google no entendió el pedido. Prueba otra vez.';
-  if (status >= 500) return 'Google está con problemas. Prueba en un rato.';
+  if (status === 400) return 'No me salió el pedido a Google. Prueba otra vez.';
   return 'Algo salió mal. Prueba otra vez.';
 }
