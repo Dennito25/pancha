@@ -31,6 +31,7 @@ export function classify(error) {
   const code = String((error && error.code) || '').toUpperCase();
   const text = String((error && (error.raw || error.message)) || '').toLowerCase();
 
+  if (code === 'TIMEOUT') return 'timeout';
   if (code === 'API_KEY_INVALID' || /api key not valid|api key expired/.test(text)) return 'key';
   if (status === 403 || code === 'PERMISSION_DENIED' || code === 'SERVICE_DISABLED') return 'perm';
   if (status === 429 || code === 'RESOURCE_EXHAUSTED') {
@@ -50,7 +51,7 @@ function isWorthRetrying(error) {
 
 function isWorthAnotherModel(error) {
   const kind = classify(error);
-  return kind === 'model' || kind === 'quota-minute' || kind === 'overload' || kind === 'quota-day';
+  return kind === 'model' || kind === 'quota-minute' || kind === 'overload' || kind === 'quota-day' || kind === 'timeout';
 }
 
 export class GeminiClient {
@@ -89,6 +90,7 @@ export class GeminiClient {
     this.degraded = false;
     let lastError = null;
     let switched = false;
+    let searchTriedWithout = false;
 
     for (const model of this.config.chatModels) {
       const body = {
@@ -108,6 +110,25 @@ export class GeminiClient {
       } catch (error) {
         lastError = error;
         if (error && (error.code === 'ABORTED' || error.name === 'AbortError')) throw error;
+
+        // Si la búsqueda chocó con la cuota, se contesta con lo que sabe y sin link.
+        if (search && !searchTriedWithout && /quota/.test(classify(error))) {
+          searchTriedWithout = true;
+          try {
+            const noSearchBody = Object.assign({}, body);
+            delete noSearchBody.tools;
+            const json = await this.#post('/interactions', noSearchBody, signal);
+            const reply = extractText(json);
+            if (reply) {
+              const result = this.#result(reply, json, model, true);
+              result.searchSkipped = true;
+              return result;
+            }
+          } catch (second) {
+            lastError = second;
+            if (second && (second.code === 'ABORTED' || second.name === 'AbortError')) throw second;
+          }
+        }
 
         // Si falló por el hilo de la conversación, un intento más sin historial.
         if (previousInteractionId && classify(error) === 'other') {
@@ -143,6 +164,7 @@ export class GeminiClient {
       model: model,
       links: extractLinks(json),
       searched: didSearch(json),
+      searchSkipped: false,
       degraded: !!(this.degraded || switched)
     };
   }
@@ -177,7 +199,7 @@ export class GeminiClient {
           generation_config: {
             speech_config: [{ voice: this.config.voice, language: this.config.voiceLanguage }]
           }
-        }, signal);
+        }, signal, this.config.ttsTimeoutMs);
         const audio = extractAudio(json);
         if (audio) return { blob: audio, model: model };
         throw new ApiError('La voz vino vacía.', { code: 'EMPTY' });
@@ -193,7 +215,7 @@ export class GeminiClient {
           input: clean,
           response_format: { type: 'audio' },
           generation_config: { speech_config: [{ voice: this.config.voice }] }
-        }, signal);
+        }, signal, this.config.ttsTimeoutMs);
         const audio = extractAudio(json);
         if (audio) return { blob: audio, model: model };
       } catch (error) {
@@ -230,11 +252,11 @@ export class GeminiClient {
 
   // ---------- por dentro ----------
 
-  async #post(path, body, signal) {
+  async #post(path, body, signal, timeoutMs = null) {
     let lastError = null;
     for (let attempt = 0; attempt <= RETRY_WAITS.length; attempt++) {
       try {
-        const json = await this.#postOnce(path, body, signal);
+        const json = await this.#postOnce(path, body, signal, timeoutMs);
         if (attempt > 0) this.degraded = true; // se demoró, pero llegó
         return json;
       } catch (error) {
@@ -248,18 +270,27 @@ export class GeminiClient {
     throw lastError;
   }
 
-  async #postOnce(path, body, signal) {
+  async #postOnce(path, body, signal, timeoutMs = null) {
     let res;
+    const controller = new AbortController();
+    const limit = timeoutMs || this.config.requestTimeoutMs || 12000;
+    const timer = setTimeout(() => controller.abort(), limit);
+    if (signal) signal.addEventListener('abort', () => controller.abort(), { once: true });
     try {
       res = await fetch(this.config.apiBase + path, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey },
         body: JSON.stringify(body),
-        signal: signal || undefined
+        signal: controller.signal
       });
     } catch (error) {
-      if (error && error.name === 'AbortError') throw error;
+      if (signal && signal.aborted) throw error;
+      if (error && error.name === 'AbortError') {
+        throw new ApiError('El modelo se demoró demasiado.', { code: 'TIMEOUT' });
+      }
       throw new ApiError(NETWORK_MSG, { code: 'NETWORK', raw: String(error && error.message) });
+    } finally {
+      clearTimeout(timer);
     }
 
     const raw = await res.text();

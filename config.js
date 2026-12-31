@@ -10,7 +10,13 @@ export const CONFIG = {
 
   // Modelo que escucha, busca y conversa. Se prueban en orden si alguno no está disponible.
   // Todos estos soportan búsqueda en Google (grounding con google_search).
-  chatModels: ['gemini-helium', 'gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash'],
+  // Orden probado con su clave el 30-12: el primero contesta al tiro.
+  // (gemini-helium y gemini-flash-latest se colgaban; gemini-2.5-flash ya no existe para cuentas nuevas.)
+  chatModels: ['gemini-3.5-flash-lite', 'gemini-3-flash-preview', 'gemini-2.5-flash-lite'],
+
+  // Si un modelo no contesta en este tiempo, se pasa al siguiente sin esperar más.
+  requestTimeoutMs: 12000,
+  ttsTimeoutMs: 20000,
 
   // Modelo que pone la voz. El primero es el más rápido (ideal para conversar).
   ttsModels: ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview'],

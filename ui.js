@@ -284,7 +284,7 @@ export class UI {
       result.text = cleanText || result.text;
       this.conversation.interactionId = result.interactionId || this.conversation.interactionId;
       this.conversation.save();
-      const extra = { links: result.links || [], searched: !!result.searched, degraded: !!result.degraded };
+      const extra = { links: result.links || [], searched: !!result.searched, degraded: !!result.degraded, searchSkipped: !!result.searchSkipped };
       this.conversation.add('assistant', result.text, extra);
       this.#addTurn('assistant', result.text, extra);
       if (result.degraded) this.#setStatus('Me demoré un poco, pero aquí estoy.');
@@ -433,7 +433,7 @@ export class UI {
     if (restored && this.conversation.turns.length) {
       if (this.el.empty && this.el.empty.parentNode) this.el.empty.remove();
       for (const turn of this.conversation.turns) {
-        if (turn.role === 'assistant') this.#addTurn('assistant', turn.text, { links: turn.links || [], searched: !!turn.searched, degraded: !!turn.degraded }, false);
+        if (turn.role === 'assistant') this.#addTurn('assistant', turn.text, { links: turn.links || [], searched: !!turn.searched, degraded: !!turn.degraded, searchSkipped: !!turn.searchSkipped }, false);
         else if (turn.role === 'voice') this.#addTurn('voice', turn.text, {}, false);
         else this.#addTurn('user', turn.text, {}, false);
       }
@@ -465,6 +465,12 @@ export class UI {
         note.className = 'searchNote';
         note.textContent = 'Buscó en Google';
         div.appendChild(note);
+      }
+      if (extra && extra.searchSkipped) {
+        const noSearch = document.createElement('span');
+        noSearch.className = 'searchNote';
+        noSearch.textContent = 'No pude buscar ahora';
+        div.appendChild(noSearch);
       }
       if (extra && extra.degraded) {
         const slow = document.createElement('span');
