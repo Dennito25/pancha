@@ -21,6 +21,7 @@
     <div class="brand">
       <span class="dot" id="statusDot" aria-hidden="true"></span>
       <h1 id="assistantName">Pancha</h1>
+      <span id="modeBadge" class="modeBadge" hidden></span>
     </div>
     <div class="topActions">
       <button id="handsBtn" class="iconBtn handsBtn" type="button" aria-pressed="false" aria-label="Modo manos libres" title="Manos libres">🎧</button>
@@ -119,6 +120,15 @@
     </div>
 
     <div class="tabPanel" data-panel="persona" hidden>
+      <p class="voiceTitle">Modo de Pancha</p>
+      <div class="modeGrid" id="modeGrid">
+        <button class="modeBtn" type="button" data-mode="normal">Normal<span>como siempre</span></button>
+        <button class="modeBtn" type="button" data-mode="tranquilo">Tranquilo<span>suave, sin garabatos</span></button>
+        <button class="modeBtn" type="button" data-mode="choriza">Choriza<span>picarona y tallera</span></button>
+        <button class="modeBtn" type="button" data-mode="hiper">Hiper choriza<span>al máximo</span></button>
+      </div>
+      <p class="hint">También se cambia hablando: "modo tranquilo", "modo choriza", "modo hiper choriza", "modo normal".</p>
+
       <label for="personaInput">Personalidad y reglas de la asistente</label>
       <textarea id="personaInput" rows="10" spellcheck="true" placeholder="Escribe cómo quieres que sea y qué reglas debe seguir"></textarea>
       <p class="hint">Esto es lo que la app le pasa al modelo. Puedes cambiarlo entero o agregarle reglas cuando quieras.</p>

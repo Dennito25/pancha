@@ -564,3 +564,36 @@ hr { border: none; border-top: 1px solid var(--line); margin: 20px 0 4px; }
   .turnBtn { min-height: 40px; padding: 9px 15px; font-size: 0.84rem; }
   .turnBtn svg { width: 17px; height: 17px; }
 }
+
+/* ---- modos ---- */
+.modeBadge {
+  margin-left: 10px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: var(--accent);
+  color: var(--accent-ink);
+  white-space: nowrap;
+}
+.modeGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.modeBtn {
+  padding: 12px 10px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  font-size: 0.92rem;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.modeBtn span { display: block; font-weight: 400; font-size: 0.74rem; color: var(--text-soft); margin-top: 3px; }
+.modeBtn.active { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.modeBtn.active span { color: var(--accent-ink); opacity: 0.8; }
+:root[data-mode="tranquilo"] { --accent: #3f7fbf; --accent-2: #5b9bd8; --accent-ink: #04223b; }
+:root[data-mode="choriza"] { --accent: #d98324; --accent-2: #f0a33a; --accent-ink: #3a2204; }
+:root[data-mode="hiper"] { --accent: #d1408a; --accent-2: #ff6fb0; --accent-ink: #3d0422; }
+:root[data-theme="night"][data-mode="tranquilo"] { --accent: #6fb6ff; --accent-2: #9ccdff; --accent-ink: #04182b; }
+:root[data-theme="night"][data-mode="choriza"] { --accent: #ffb35c; --accent-2: #ffc97f; --accent-ink: #3a2204; }
+:root[data-theme="night"][data-mode="hiper"] { --accent: #ff6fb0; --accent-2: #ff9cc8; --accent-ink: #3d0422; }

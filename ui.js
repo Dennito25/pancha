@@ -8,6 +8,7 @@ import { stripLinks, looksLikeSearchRequest } from './search.js';
 import { VoiceListener, speechSupported } from './speech.js';
 import { findChileanVoice, waitForVoices } from './voice.js';
 import { getApiKey, saveApiKey, getTheme, setTheme, applyTheme } from './settings.js';
+import { MODES, MODE_ORDER, getMode, detectMode, DEFAULT_MODE } from './modes.js';
 import { buildSystemPrompt, getCustomPersonality, saveCustomPersonality, resetPersonality, DEFAULT_PERSONALITY } from './personality.js';
 import { listNotes, listByKind, addNote, moveNote, removeNote, removeLastNote, clearNotes, totalChars } from './memory.js';
 
@@ -39,6 +40,7 @@ export class UI {
     this.searchOn = readFlag('pancha.searchOn', true);
     this.voiceMode = readChoice('pancha.voiceMode', 'natural');
     this.memorize = readFlag('pancha.memorize', false);
+    this.mode = readChoice('pancha.mode', DEFAULT_MODE);
     this.lastUserText = '';
     this.voiceCache = new Map();
     this.audioStore = new Map();
@@ -86,6 +88,8 @@ export class UI {
       personaReset: byId('personaReset'),
       personaMsg: byId('personaMsg'),
       memorize: byId('memorizeBtn'),
+      modeBadge: byId('modeBadge'),
+      modeBtns: Array.from(document.querySelectorAll('.modeBtn')),
       memoryInfo: byId('memoryInfo'),
       memoryHabla: byId('memoryHabla'),
       memoryUsing: byId('memoryUsing'),
@@ -125,6 +129,7 @@ export class UI {
     this.#renderButtons();
     this.#updateMemorizeButton();
     this.#renderMemory();
+    this.#applyMode(this.mode);
   }
 
   #wire() {
@@ -133,6 +138,9 @@ export class UI {
     this.el.pause.addEventListener('click', () => this.player.toggle());
     this.el.hands.addEventListener('click', () => this.#setHandsFree(!this.handsFree));
     if (this.el.memorize) this.el.memorize.addEventListener('click', () => this.#toggleMemorize());
+    for (const btn of this.el.modeBtns) {
+      btn.addEventListener('click', () => this.#applyMode(btn.getAttribute('data-mode'), { announce: true }));
+    }
     if (this.el.voiceNatural) {
       this.el.voiceNatural.addEventListener('click', () => this.#setVoiceMode('natural'));
       this.el.voiceLocal.addEventListener('click', () => this.#setVoiceMode('local'));
@@ -937,7 +945,8 @@ export class UI {
       this.gemini.setSystemPrompt(buildSystemPrompt({
         info: listByKind('info'),
         habla: listByKind('habla'),
-        memorize: this.memorize
+        memorize: this.memorize,
+        mode: this.mode
       }));
     } catch (error) {
       console.error('Personalidad:', error);
@@ -1064,6 +1073,28 @@ export class UI {
     this.#renderMemory();
   }
 
+  // ---------- modos ----------
+
+  #applyMode(id, { announce = false } = {}) {
+    const mode = getMode(id);
+    this.mode = mode.id;
+    writeChoice('pancha.mode', this.mode);
+    document.documentElement.setAttribute('data-mode', this.mode);
+    if (this.el.modeBadge) {
+      this.el.modeBadge.hidden = this.mode === 'normal';
+      this.el.modeBadge.textContent = mode.short;
+    }
+    for (const btn of this.el.modeBtns) btn.classList.toggle('active', btn.getAttribute('data-mode') === this.mode);
+    if (this.gemini.setVoiceStyle) this.gemini.setVoiceStyle(mode.voiceStyle || '');
+    this.#refreshPrompt();
+    if (announce) {
+      const frase = modePhrase(this.mode);
+      this.#addTurn('assistant', frase);
+      this.#confirmSpoken(frase);
+      this.#setStatus(mode.short + ' activado.');
+    }
+  }
+
   // ---------- modo memorizar y recuerdos ----------
 
   #toggleMemorize() {
@@ -1107,6 +1138,13 @@ export class UI {
     if (!clean) return false;
     const previous = this.lastUserText;
     this.lastUserText = clean;
+
+    const modeId = detectMode(clean);
+    if (modeId) {
+      this.#applyMode(modeId, { announce: true });
+      vibrate(20);
+      return true;
+    }
 
     if (FORGET_RE.test(clean)) {
       const removed = removeLastNote();
@@ -1276,6 +1314,13 @@ function vibrate(ms) {
   try {
     if (navigator.vibrate) navigator.vibrate(ms);
   } catch (_) { /* sin vibración */ }
+}
+
+function modePhrase(id) {
+  if (id === 'tranquilo') return 'Ya, modo tranquilo. Aquí estoy, sin apuro.';
+  if (id === 'choriza') return '¿Choriza? Ya po, agárrate.';
+  if (id === 'hiper') return '¡Hiper choriza! ¿Qué querís hacer ahora?';
+  return 'Ya, vuelvo a ser la de siempre.';
 }
 
 const MEMORIZE_RE = /^\s*(?:oye\s+|pancha\s+|ya\s+)?(memoriza|memorízame|memorizame|acuérdate|acuerdate|acordate|guarda|guárdame|guardame|guárdalo|guardalo|guárdala|guardala|anota|anótalo|anotalo|apunta|apúntalo|apuntalo)\b[\s,.:;]*(?:de\s+)?(?:esto|eso|aquello)?[\s,.:;]*/i;

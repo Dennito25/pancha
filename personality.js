@@ -86,11 +86,15 @@ export function isCustom() {
   return !!getCustomPersonality();
 }
 
+import { modePrompt } from './modes.js';
+
 // Arma el prompt completo: la personalidad (la suya o la original), las reglas que no se
 // tocan al final, lo que Pancha tiene guardado en la carpeta y cómo se guarda.
-export function buildSystemPrompt({ notes = [], info = [], habla = [], memorize = false } = {}) {
+export function buildSystemPrompt({ notes = [], info = [], habla = [], memorize = false, mode = 'normal' } = {}) {
   const custom = getCustomPersonality();
   const parts = [custom || DEFAULT_PERSONALITY, '', HARD_RULES];
+  const modo = modePrompt(mode);
+  if (modo) parts.push('', modo);
 
   // Compatibilidad: si llega la lista vieja, cuenta como información.
   const infoList = (info && info.length ? info : notes) || [];

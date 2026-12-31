@@ -59,9 +59,15 @@ export class GeminiClient {
     this.config = config;
     this.apiKey = '';
     this.systemPrompt = config.systemPrompt || '';
+    this.baseVoiceStyle = config.voiceStyle || '';
   }
 
   // La app le pasa el prompt armado (reglas fijas + personalidad + notas).
+  setVoiceStyle(style) {
+    const base = this.baseVoiceStyle || this.config.voiceStyle || 'conversación relajada';
+    this.config.voiceStyle = style ? (base + ', ' + style) : base;
+  }
+
   setSystemPrompt(prompt) {
     if (typeof prompt === 'string' && prompt.trim()) this.systemPrompt = prompt;
   }
