@@ -221,8 +221,8 @@ export class UI {
     this.el.keySave.addEventListener('click', () => this.#saveKeyFromSheet());
     this.el.keyTest.addEventListener('click', () => this.#testKeyFromSheet());
     if (this.el.pingBtn) this.el.pingBtn.addEventListener('click', () => this.#pingConnection());
-    window.addEventListener('offline', () => this.#setStatus('El equipo se quedó sin internet. Revisa el wifi o los datos.', true));
-    window.addEventListener('online', () => this.#setStatus('Volvió el internet.'));
+    window.addEventListener('offline', () => this.#setStatus('Se cortó la conexión. Revisa el wifi o los datos.', true));
+    window.addEventListener('online', () => this.#setStatus('Volvió la conexión.'));
 
     this.el.keyShow.addEventListener('click', () => {
       const showing = this.el.keyInput.type === 'text';
@@ -1747,26 +1747,24 @@ export class UI {
       this.el.pingMsg.textContent = text;
       this.el.pingMsg.className = 'keyMsg' + (kind ? ' ' + kind : '');
     };
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      decir('El equipo está sin internet ahora mismo. Revisa el wifi o los datos.', 'bad');
-      return;
-    }
     decir('Probando…', '');
     if (this.el.pingBtn) this.el.pingBtn.disabled = true;
     try {
       const r = await this.gemini.ping();
-      if (r.ok) {
-        decir('Todo bien: el equipo tiene internet y Google contestó en ' + r.ms + ' ms. Si la app igual falla, el problema es la clave o la cuota: toca Probar la clave.', 'ok');
-      } else if (r.kind === 'nokey') {
+      if (r.kind === 'nokey') {
         decir('Primero guarda la clave de Google AI Studio.', 'bad');
-      } else if (r.kind === 'offline') {
-        decir('El equipo está sin internet ahora mismo. Revisa el wifi o los datos.', 'bad');
-      } else if (r.kind === 'network') {
-        decir('El equipo dice tener internet, pero no llegué a Google. Puede ser el wifi, los datos o un filtro del equipo. Detalle: ' + (r.detail || 'sin detalle'), 'bad');
+      } else if (r.kind === 'ok') {
+        decir('Todo bien: hay internet y Google contestó en ' + r.ms + ' ms. Si la app igual falla, el problema es la clave o la cuota: toca Probar la clave.', 'ok');
       } else if (r.kind === 'key') {
-        decir('Llegué a Google, pero rechazó la clave (HTTP ' + r.status + '). Revísala en AI Studio.', 'bad');
+        decir('Hay internet y llegué a Google, pero rechazó la clave (HTTP ' + r.status + '). Revísala en AI Studio.', 'bad');
+      } else if (r.kind === 'google-blocked') {
+        decir('El equipo SÍ tiene internet (la propia página contestó), pero no llegué a Google. Detalle: ' + (r.detail || 'sin detalle') + '.', 'bad');
+      } else if (r.kind === 'intermittent') {
+        decir('Hace ' + r.desdeOk + ' segundos Google sí me contestó, así que el internet anda; ahora no llegué. Detalle: ' + (r.detail || 'sin detalle') + '.', 'bad');
+      } else if (r.kind === 'offline') {
+        decir('El equipo está sin internet ahora mismo: no contestó ni la propia página. Revisa el wifi o los datos.', 'bad');
       } else {
-        decir('Llegué a Google, pero contestó HTTP ' + (r.status || '?') + '. ' + (r.detail || ''), 'bad');
+        decir('Hay internet, pero Google contestó HTTP ' + (r.status || '?') + '. ' + (r.detail || ''), 'bad');
       }
     } catch (error) {
       decir('No pude probar la conexión: ' + String((error && error.message) || error).slice(0, 100), 'bad');
@@ -1835,7 +1833,7 @@ function fechaCorta() {
 function modePhrase(id) {
   if (id === 'tranquilo') return 'Ya, modo tranquilo. Aquí estoy, sin apuro.';
   if (id === 'choriza') return '¿Choriza? Ya po, agárrate.';
-  if (id === 'hiper') return '¡Hiper choriza! ¿Qué querís hacer ahora?';
+  if (id === 'hiper') return '¡Hiper choriza! ¿Qué quieres hacer ahora?';
   return 'Ya, vuelvo a ser la de siempre.';
 }
 
@@ -1888,10 +1886,7 @@ function friendlyError(error) {
   if (kind === 'quota-minute') return 'Google me pidió esperar un momento. Dale de nuevo en un ratito, ya casi vuelve.';
   if (kind === 'overload') return 'Google está medio caído ahora. Prueba en un rato.';
   if (code === 'NETWORK') {
-    const sinRed = typeof navigator !== 'undefined' && navigator.onLine === false;
-    return sinRed
-      ? 'El equipo está sin internet. Revisa el wifi o los datos y prueba de nuevo.'
-      : 'El equipo tiene internet, pero no llegué a Google. Prueba de nuevo; si sigue igual, toca Probar la conexión en Configuración.';
+    return 'No llegué a Google. Prueba de nuevo; si sigue igual, toca Probar la conexión en Configuración y ahí te digo si es el internet del equipo o la red.';
   }
   if (status === 400) return 'No me salió el pedido a Google. Prueba otra vez.';
   return 'Algo salió mal. Prueba otra vez.';

@@ -319,18 +319,31 @@ export class GeminiClient {
     return { ok: true, model: model, text: text, voice: voice };
   }
 
-  // Prueba de conexión: no gasta cuota, solo pregunta si Google contesta.
+  // Prueba de conexión: no gasta cuota, solo pregunta si hay camino hasta Google.
+  // Ojo: navigator.onLine miente en Android (dice "sin internet" con datos andando),
+  // así que la verdad se saca intentando algo de verdad.
   async ping() {
     const empezar = Date.now();
-    if (!this.apiKey) return { ok: false, kind: 'nokey', ms: 0, detail: 'falta la clave' };
+    const self = await this.#probeSelf();
+    const desdeOk = this.lastOkAt ? Math.round((Date.now() - this.lastOkAt) / 1000) : null;
+    if (!this.apiKey) {
+      return { ok: false, kind: 'nokey', self, ms: Date.now() - empezar, detail: 'falta la clave' };
+    }
     let res;
     try {
       res = await fetch(this.config.apiBase + '/models?pageSize=1', {
         headers: { 'x-goog-api-key': this.apiKey }
       });
     } catch (error) {
-      const sinRed = (typeof navigator !== 'undefined' && navigator.onLine === false);
-      return { ok: false, kind: sinRed ? 'offline' : 'network', ms: Date.now() - empezar, detail: String((error && error.message) || error).slice(0, 120) };
+      const reciente = desdeOk !== null && desdeOk < 180;
+      return {
+        ok: false,
+        kind: self ? 'google-blocked' : (reciente ? 'intermittent' : 'offline'),
+        self,
+        desdeOk,
+        ms: Date.now() - empezar,
+        detail: String((error && error.message) || error).slice(0, 120)
+      };
     }
     const ms = Date.now() - empezar;
     const raw = await res.text();
@@ -340,11 +353,24 @@ export class GeminiClient {
     return {
       ok: res.ok,
       kind: res.ok ? 'ok' : (res.status === 400 || res.status === 403 ? 'key' : 'http'),
+      self,
+      desdeOk,
       status: res.status,
       code: err.status || '',
       ms,
       detail: String(err.message || '').slice(0, 140)
     };
+  }
+
+  // ¿El equipo tiene internet de verdad? Se pide un archivo cualquiera de la
+  // propia página: si contesta algo (aunque sea "no existe"), hay conexión.
+  async #probeSelf() {
+    try {
+      const r = await fetch('./__ping?t=' + Date.now(), { cache: 'no-store' });
+      return !!r;
+    } catch (_) {
+      return false;
+    }
   }
 
   // ---------- por dentro ----------
@@ -355,6 +381,7 @@ export class GeminiClient {
     for (let attempt = 0; attempt <= waits.length; attempt++) {
       try {
         const json = await this.#postOnce(path, body, signal, timeoutMs);
+        this.lastOkAt = Date.now(); // para saber que hace un momento sí hubo conexión
         if (attempt > 0) this.degraded = true; // se demoró, pero llegó
         return json;
       } catch (error) {
