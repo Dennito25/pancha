@@ -39,7 +39,9 @@ export class UI {
     this.listener = null;
     this.speechBroken = 0;
     this.searchOn = readFlag('pancha.searchOn', true);
-    this.voiceMode = readChoice('pancha.voiceMode', 'natural');
+    // Con el plan gratis la voz de Google solo alcanza para unos pocos pedidos
+    // al día, así que la voz del teléfono viene por defecto.
+    this.voiceMode = readChoice('pancha.voiceMode', 'local');
     this.memorize = readFlag('pancha.memorize', false);
     this.mode = readChoice('pancha.mode', DEFAULT_MODE);
     this.fluid = readFlag('pancha.fluid', false);
@@ -124,6 +126,7 @@ export class UI {
       voiceNatural: byId('voiceNatural'),
       voiceLocal: byId('voiceLocal'),
       voiceNote: byId('voiceNote'),
+      voiceError: byId('voiceError'),
       done: byId('doneBtn')
     };
 
@@ -670,6 +673,7 @@ export class UI {
   // ---------- conversación ----------
 
   async #ask(payload) {
+    this.stickyNote = '';
     let ok = false;
     try {
       const result = await this.gemini.ask({
@@ -757,6 +761,14 @@ export class UI {
       const chilean = findChileanVoice();
       if (chilean && this.player.playText(spoken, chilean)) return;
     }
+    // Sin cupo de voz de Google: no se pide nada, se sigue con la del teléfono.
+    if (this.gemini.ttsBlocked && findChileanVoice()) {
+      if (this.#speakLocal(spoken)) {
+        this.stickyNote = 'La voz de Google se quedó sin cupo por hoy. Te leo con la del teléfono.';
+        this.#setStatus(this.stickyNote);
+        return;
+      }
+    }
     try {
       let blob = this.voiceCache.get(cacheKey);
       if (!blob) {
@@ -792,16 +804,26 @@ export class UI {
     } catch (error) {
       console.error('Voz:', error);
       this.ttsFails = (this.ttsFails || 0) + 1;
-      // Si la voz de Google ya falló dos veces seguidas, se queda con la del teléfono.
-      if (this.ttsFails >= 2 && this.voiceMode !== 'local' && findChileanVoice()) {
+      this.#renderVoicePicker();
+      const manual = this.voiceManualAt && Date.now() - this.voiceManualAt < 60000;
+      const sinCupo = error && error.code === 'TTS_QUOTA';
+      // Se cambia sola solo si de verdad no hay caso: cupo agotado, o tres
+      // fallas seguidas y ya pasó su intento después de elegir a mano.
+      if (this.voiceMode !== 'local' && findChileanVoice() && (sinCupo || (this.ttsFails >= 3 && !manual))) {
         this.voiceMode = 'local';
         writeChoice('pancha.voiceMode', 'local');
         this.#renderVoicePicker();
         this.#updateFileButtons();
-        this.#setStatus('La voz de Google está fallando, así que sigo con la del teléfono. La cambias en Configuración.');
+        this.stickyNote = sinCupo
+          ? 'La voz de Google se quedó sin cupo por hoy, así que sigo con la del teléfono. La puedes volver a poner en Configuración.'
+          : 'La voz de Google falló tres veces seguidas, así que sigo con la del teléfono. La puedes volver a poner en Configuración.';
+        this.#setStatus(this.stickyNote);
       }
-      // Plan B: la voz chilena del teléfono no gasta cuota y casi siempre está.
-      if (this.#speakLocal(spoken)) return;
+      // Plan B: la voz del teléfono no gasta cuota y casi siempre está.
+      if (this.#speakLocal(spoken)) {
+        if (this.stickyNote) this.#setStatus(this.stickyNote);
+        return;
+      }
       this.#setState('idle');
       this.#setStatus('No pude sacar la voz ahora. Te queda por escrito.');
       this.#renderButtons();
@@ -1037,7 +1059,9 @@ export class UI {
       this.#maybeListenAgain();
     } else if (state === 'playing') {
       this.#setState('speaking');
-      this.#setStatus('Hablando…');
+      // Un aviso importante (por ejemplo, que la voz de Google no tiene cupo)
+      // se muestra en vez de "Hablando…" para que no se pierda.
+      this.#setStatus(this.stickyNote || 'Hablando…');
     } else if (state === 'paused') {
       this.#setStatus('En pausa.');
     } else if (state === 'blocked') {
@@ -1052,6 +1076,10 @@ export class UI {
 
   #setVoiceMode(mode) {
     const chilean = findChileanVoice();
+    // Lo que él elige a mano manda: se le da su intento antes de que la app
+    // vuelva a cambiarse sola.
+    this.voiceManualAt = Date.now();
+    this.ttsFails = 0;
     if (mode === 'local' && !chilean) {
       this.#setStatus('Este navegador no tiene ninguna voz en español, así que seguimos con la natural.', true);
       this.voiceMode = 'natural';
@@ -1080,6 +1108,18 @@ export class UI {
     } else {
       this.el.voiceNote.textContent = 'Este navegador no trae ninguna voz en español, así que solo está la natural.';
       this.el.voiceNote.className = 'hint';
+    }
+    if (this.el.voiceError) {
+      const ultimo = this.gemini && this.gemini.lastVoiceError;
+      if (ultimo && (ultimo.code || ultimo.message)) {
+        const cuando = new Date(ultimo.at).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
+        const detalle = [ultimo.code, ultimo.status ? 'HTTP ' + ultimo.status : ''].filter(Boolean).join(' · ');
+        this.el.voiceError.hidden = false;
+        this.el.voiceError.textContent = 'Última falla de la voz de Google (' + cuando + '): ' + (detalle || ultimo.message);
+      } else {
+        this.el.voiceError.hidden = true;
+        this.el.voiceError.textContent = '';
+      }
     }
   }
 
@@ -1683,7 +1723,9 @@ export class UI {
       if (result.voice && result.voice.ok) {
         this.#keyMessage('Funciona. La conversación, la búsqueda y la voz están listas.', 'ok');
       } else {
-        const detail = result.voice ? friendlyError(result.voice.error) : '';
+        const errorVoz = result.voice ? result.voice.error : null;
+        const codigo = errorVoz && (errorVoz.code || errorVoz.status) ? ' (' + [errorVoz.code, errorVoz.status ? 'HTTP ' + errorVoz.status : ''].filter(Boolean).join(' · ') + ')' : '';
+        const detail = (errorVoz ? friendlyError(errorVoz) : '') + codigo;
         this.#keyMessage('La conversación funciona, pero la voz no. ' + detail, 'bad');
       }
     } catch (error) {

@@ -54,6 +54,11 @@ function isWorthAnotherModel(error) {
   return kind === 'model' || kind === 'quota-minute' || kind === 'overload' || kind === 'quota-day' || kind === 'timeout';
 }
 
+// El plan gratis de Google da muy poco cupo de voz: 10 pedidos por día y 3 por
+// minuto por modelo. Si se agota, hay que dejar de pedir hasta el día siguiente
+// en vez de insistir y gastar el poco cupo que queda.
+const TTS_QUOTA_HOURS = 8;
+
 export class GeminiClient {
   constructor(config) {
     this.config = config;
@@ -200,56 +205,96 @@ export class GeminiClient {
    */
   async speak(text, { signal = null } = {}) {
     if (!this.apiKey) throw new ApiError('Falta la clave de Google AI Studio.', { code: 'NO_KEY' });
+    if (this.ttsBlocked) {
+      throw new ApiError('La voz de Google se quedó sin cupo por hoy.', { code: 'TTS_QUOTA' });
+    }
     this.degraded = false;
     const clean = String(text || '').trim();
     if (!clean) throw new ApiError('No hay texto para leer.', { code: 'EMPTY' });
 
     let lastError = null;
+    // Un intento por modelo: cada modelo tiene su propio cupo diario, así que
+    // repartir es bueno, pero insistir con dos formas por modelo lo gasta al doble.
     for (const model of this.config.ttsModels) {
-      // Primer intento: la forma completa que documenta Google (con estilo y idioma).
+      const body = {
+        model: model,
+        input: [{
+          type: 'user_input',
+          content: [{
+            type: 'text',
+            text: clean,
+            annotations: [{ type: 'speech_metadata', style: this.config.voiceStyle || 'conversación relajada' }]
+          }]
+        }],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [{ voice: this.config.voice, language: this.config.voiceLanguage }]
+        }
+      };
       try {
-        const json = await this.#post('/interactions', {
-          model: model,
-          input: [{
-            type: 'user_input',
-            content: [{
-              type: 'text',
-              text: clean,
-              annotations: [{ type: 'speech_metadata', style: this.config.voiceStyle || 'conversación relajada' }]
-            }]
-          }],
-          response_format: { type: 'audio' },
-          generation_config: {
-            speech_config: [{ voice: this.config.voice, language: this.config.voiceLanguage }]
+        const json = await this.#post('/interactions', body, signal, this.config.ttsTimeoutMs, 0);
+        const audio = extractAudio(json);
+        if (audio) {
+          this.lastTtsError = null;
+          return { blob: audio, model: model };
+        }
+        lastError = new ApiError('La voz vino vacía.', { code: 'EMPTY' });
+      } catch (error) {
+        lastError = error;
+        this.lastTtsError = { code: error.code || '', status: error.status || 0, message: String(error.message || '').slice(0, 160), at: Date.now() };
+        if (this.#noteQuota(error)) throw new ApiError('La voz de Google se quedó sin cupo por hoy.', { code: 'TTS_QUOTA', status: error.status });
+        // Si el problema es la forma del pedido (no el modelo ni el cupo), se
+        // prueba una vez la forma simple con este mismo modelo.
+        if (error.status === 400 || String(error.code).toUpperCase() === 'INVALID_ARGUMENT') {
+          try {
+            const simple = await this.#post('/interactions', {
+              model: model,
+              input: clean,
+              response_format: { type: 'audio' },
+              generation_config: { speech_config: [{ voice: this.config.voice }] }
+            }, signal, this.config.ttsTimeoutMs, 0);
+            const audio = extractAudio(simple);
+            if (audio) {
+              this.lastTtsError = null;
+              return { blob: audio, model: model };
+            }
+          } catch (simpleError) {
+            lastError = simpleError;
+            this.lastTtsError = { code: simpleError.code || '', status: simpleError.status || 0, message: String(simpleError.message || '').slice(0, 160), at: Date.now() };
+            if (this.#noteQuota(simpleError)) throw new ApiError('La voz de Google se quedó sin cupo por hoy.', { code: 'TTS_QUOTA', status: simpleError.status });
           }
-        }, signal, this.config.ttsTimeoutMs);
-        const audio = extractAudio(json);
-        if (audio) return { blob: audio, model: model };
-        throw new ApiError('La voz vino vacía.', { code: 'EMPTY' });
-      } catch (error) {
-        lastError = error;
-        if (!isModelProblem(error) && error.code !== 'EMPTY') break;
-      }
-
-      // Segundo intento: la forma simple, sin estilo ni idioma.
-      try {
-        const json = await this.#post('/interactions', {
-          model: model,
-          input: clean,
-          response_format: { type: 'audio' },
-          generation_config: { speech_config: [{ voice: this.config.voice }] }
-        }, signal, this.config.ttsTimeoutMs);
-        const audio = extractAudio(json);
-        if (audio) return { blob: audio, model: model };
-      } catch (error) {
-        lastError = error;
-        if (!isModelProblem(error)) break;
+        }
+        if (!isModelProblem(error) && !isQuotaProblem(error)) break;
       }
     }
 
     const legacy = await this.#speakLegacy(clean, signal);
     if (legacy) return legacy;
     throw lastError || new ApiError('No pude generar la voz.', { code: 'UNKNOWN' });
+  }
+
+  // ¿El error es de cupo? Si es diario, se deja de pedir voz por un rato.
+  #noteQuota(error) {
+    if (!isQuotaProblem(error)) return false;
+    const texto = String((error && error.message) || '').toLowerCase();
+    const diario = texto.indexOf('per day') !== -1 || texto.indexOf('por día') !== -1 || texto.indexOf('perday') !== -1;
+    const hasta = Date.now() + (diario ? TTS_QUOTA_HOURS * 3600 * 1000 : 60 * 1000);
+    if (!this.ttsBlockedUntil || hasta > this.ttsBlockedUntil) this.ttsBlockedUntil = hasta;
+    return diario;
+  }
+
+  get ttsBlocked() {
+    return !!(this.ttsBlockedUntil && Date.now() < this.ttsBlockedUntil);
+  }
+
+  get ttsBlockedMinutes() {
+    if (!this.ttsBlocked) return 0;
+    return Math.max(1, Math.round((this.ttsBlockedUntil - Date.now()) / 60000));
+  }
+
+  // Para mostrar en Configuración: el último error tal cual lo dijo Google.
+  get lastVoiceError() {
+    return this.lastTtsError || null;
   }
 
   // ---------- probar la clave ----------
@@ -547,6 +592,15 @@ function trimReply(text, max) {
   const cut = clean.slice(0, max);
   const lastStop = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('? '), cut.lastIndexOf('! '));
   return (lastStop > max * 0.5 ? cut.slice(0, lastStop + 1) : cut + '…').trim();
+}
+
+function isQuotaProblem(error) {
+  if (!error) return false;
+  if (error.status === 429) return true;
+  const code = String(error.code || '').toUpperCase();
+  if (code.indexOf('RESOURCE_EXHAUSTED') !== -1 || code.indexOf('QUOTA') !== -1) return true;
+  const msg = String(error.message || '').toLowerCase();
+  return msg.indexOf('quota') !== -1 || msg.indexOf('rate limit') !== -1;
 }
 
 function isModelProblem(error) {
