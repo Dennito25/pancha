@@ -2,7 +2,9 @@
 
 App web instalable (PWA) para conversar por voz desde el teléfono. Aprietas el micrófono, hablas, y la asistente te contesta con voz y con texto.
 
-**Etapa 1: solo la conversación por voz.** La memoria, los recordatorios, la lista de pendientes y el saludo a la hora que elijas vienen después, de a uno.
+**Lo que hace hoy:** conversación por voz, búsqueda en Google con el link de la fuente, modo manos libres (aprietas una vez y la conversación sigue sola), personalidad editable, carpeta de información en el teléfono, saludo según la hora, memoria de la conversación, modo día/noche y vibración para saber en qué estado está sin mirar.
+
+**Lo que viene después, de a uno:** la memoria automática (que ella aprenda sola), los recordatorios, la lista de pendientes y el saludo a la hora que él elija con notificación.
 
 ## Cómo se instala en el teléfono (Android, Chrome)
 
@@ -28,9 +30,16 @@ Cada función vive en su propio archivo, para poder sumar cosas sin rehacer la a
 | `conversation.js` | La conversación de ahora. |
 | `settings.js` | Guarda la clave y el modo día/noche en el teléfono. |
 | `ui.js` | Junta todo: botones, estados y pantalla. |
+| `search.js` | Búsqueda en Google (grounding de Gemini) y los links de las fuentes. |
+| `personality.js` | La personalidad editable y las reglas de idioma que no se pueden cambiar. |
+| `memory.js` | La carpeta de información guardada en el teléfono. |
 | `app.js` | Arranca la app y registra el service worker. |
 | `sw.js` | Guarda la app en el teléfono para que abra rápido y sin señal. |
 | `manifest.webmanifest` | Los datos para instalarla como app. |
+
+## Manos libres
+
+Se activa con el botón 🎧 de arriba. Él aprieta el micrófono una vez, habla, ella contesta y vuelve sola a escuchar. Se corta con el botón rojo "Listo, cortar", si dice "listo", "chao", "cállate" o "para", o si pasa mucho rato en silencio.
 
 ## Para cambiar el nombre
 
