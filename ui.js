@@ -66,7 +66,7 @@ export class UI {
       modeSheet: byId('modeSheet'),
       modeSheetClose: byId('modeSheetClose'),
       hands: byId('handsBtn'),
-      typeBtn: byId('typeBtn'),
+      keyboardBtn: byId('keyboardBtn'),
       textRow: byId('textRow'),
       textInput: byId('textInput'),
       textSend: byId('textSend'),
@@ -80,9 +80,7 @@ export class UI {
       keyMsg: byId('keyMsg'),
       clearChat: byId('clearChat'),
       closeSettings: byId('closeSettings'),
-      actions: byId('replyActions'),
-      shorter: byId('shorterBtn'),
-      repeatAsk: byId('repeatAskBtn'),
+
       tabs: Array.from(document.querySelectorAll('.tab')),
       panels: Array.from(document.querySelectorAll('.tabPanel')),
       personaInput: byId('personaInput'),
@@ -207,13 +205,10 @@ export class UI {
     });
     this.el.memoryClear.addEventListener('click', () => this.#clearNotes());
 
-    this.el.shorter.addEventListener('click', () => this.#askShorter());
-    this.el.repeatAsk.addEventListener('click', () => this.#askAgain());
 
-    this.el.typeBtn.addEventListener('click', () => {
+    this.el.keyboardBtn.addEventListener('click', () => {
       const hidden = this.el.textRow.hidden;
       this.el.textRow.hidden = !hidden;
-      this.el.typeBtn.textContent = hidden ? 'Hablar en vez de escribir' : 'Escribir en vez de hablar';
       if (hidden) this.el.textInput.focus();
     });
     this.el.textSend.addEventListener('click', () => this.#sendTyped());
@@ -445,7 +440,15 @@ export class UI {
     down.textContent = 'Descargar';
     down.addEventListener('click', (event) => { event.stopPropagation(); this.#downloadTurn(turnId); });
 
+    const shorter = document.createElement('button');
+    shorter.type = 'button';
+    shorter.className = 'turnBtn shorter';
+    shorter.textContent = 'Más corto';
+    shorter.hidden = true;
+    shorter.addEventListener('click', (event) => { event.stopPropagation(); this.#askShorter(); });
+
     bar.appendChild(listen);
+    bar.appendChild(shorter);
     bar.appendChild(share);
     bar.appendChild(down);
     if (this.voiceMode === 'local') { share.hidden = true; down.hidden = true; }
@@ -859,9 +862,12 @@ export class UI {
   }
 
   #updateActions() {
-    const hasReply = !!this.conversation.lastAssistant;
-    this.el.actions.hidden = !hasReply;
-    this.el.repeatAsk.hidden = !this.lastAudio;
+    // El botón "Más corto" vive en el último mensaje de Pancha, no en una fila aparte.
+    const turns = this.el.log.querySelectorAll('.turn.assistant .turnBtn.shorter');
+    for (const btn of turns) btn.hidden = true;
+    const last = this.el.log.querySelector('.turn.assistant:last-of-type');
+    const shorter = last && last.querySelector('.turnBtn.shorter');
+    if (shorter) shorter.hidden = false;
   }
 
   #showError(error) {
@@ -874,8 +880,12 @@ export class UI {
   }
 
   #setStatus(text, isError = false) {
-    this.el.status.textContent = text;
+    const limpio = String(text || '');
+    this.el.status.textContent = limpio;
     this.el.status.classList.toggle('error', !!isError);
+    // El aviso de "toca el micrófono" no ocupa lugar: se ve cuando hay algo que decir.
+    const callado = !isError && /^toca el micrófono y habla\.?$/i.test(limpio.trim());
+    this.el.status.classList.toggle('quiet', callado);
   }
 
   #setState(state) {
