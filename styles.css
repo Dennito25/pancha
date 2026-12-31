@@ -320,7 +320,7 @@ html, body {
 .keyMsg.bad { color: var(--danger); }
 hr { border: none; border-top: 1px solid var(--line); margin: 20px 0 4px; }
 
-@media (min-height: 760px) {
+@media (min-height: 760px) and (max-width: 759px) {
   .micBtn { width: 124px; height: 124px; }
   .micBtn svg { width: 52px; height: 52px; }
 }
@@ -425,3 +425,42 @@ hr { border: none; border-top: 1px solid var(--line); margin: 20px 0 4px; }
 }
 .switchRow input[type="checkbox"]:checked { background: var(--accent); }
 .switchRow input[type="checkbox"]:checked::after { transform: translateX(22px); }
+
+/* ---- tablet: letra más grande y todo más cómodo ---- */
+@media (min-width: 760px) {
+  html, body { font-size: 21px; }
+  .app { max-width: 1000px; padding: 18px 26px 20px; gap: 12px; }
+  .brand h1 { font-size: 1.6rem; }
+  .iconBtn { width: 56px; height: 56px; font-size: 1.25rem; }
+  .log { gap: 14px; }
+  .turn { max-width: 78%; padding: 16px 20px; }
+  .micBtn { width: 148px; height: 148px; }
+  .micBtn svg { width: 62px; height: 62px; }
+  .sideBtn { padding: 16px 10px; font-size: 0.95rem; }
+  .status { font-size: 1.05rem; }
+}
+
+/* ---- tablet en horizontal: conversación a la izquierda, controles a la derecha ---- */
+@media (orientation: landscape) and (min-width: 900px) {
+  .app {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    grid-template-rows: auto 1fr auto auto auto auto auto;
+    column-gap: 28px;
+    row-gap: 10px;
+    max-width: 1400px;
+    padding: 20px 32px 24px;
+  }
+  .topbar { grid-column: 1 / -1; grid-row: 1; }
+  .log { grid-column: 1; grid-row: 2 / span 6; padding-right: 6px; }
+  .replyActions { grid-column: 2; grid-row: 2; align-self: center; }
+  .status { grid-column: 2; grid-row: 3; }
+  .textRow { grid-column: 2; grid-row: 4; }
+  .controls { grid-column: 2; grid-row: 5; }
+  .doneBtn { grid-column: 2; grid-row: 6; }
+  .typeBtn { grid-column: 2; grid-row: 7; justify-self: center; }
+  .turn { max-width: 92%; }
+  .micBtn { width: 160px; height: 160px; }
+  .micBtn svg { width: 68px; height: 68px; }
+  .sideBtn { padding: 18px 8px; }
+}

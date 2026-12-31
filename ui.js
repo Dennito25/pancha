@@ -31,6 +31,7 @@ export class UI {
     this.streak = 0;
     this.errorLock = false;
     this.listenTimer = null;
+    this.wakeTimer = null;
     this.listener = null;
     this.speechBroken = 0;
     this.searchOn = readFlag('pancha.searchOn', true);
@@ -233,7 +234,10 @@ export class UI {
       onPartial: (text) => {
         if (text) this.#setStatus('Te escucho… ' + text.slice(-60));
       },
-      onError: () => { this.speechBroken += 1; },
+      onError: (code) => {
+        this.speechBroken += 1;
+        if (/not-allowed|service-not-allowed|audio-capture/.test(String(code))) this.speechBroken = 5;
+      },
       // Si el aviso llega tarde (ya cambiamos de turno), se ignora.
       onEnd: (result) => { if (this.listener === listener) this.#onSpeechEnd(result); }
     });
@@ -242,9 +246,10 @@ export class UI {
     this.#setState('listening');
     this.#setStatus(this.handsFree ? 'Te escucho… habla no más.' : 'Te escucho… toca el micrófono cuando termines.');
     vibrate(35);
+    // El reconocimiento del teléfono se corta solo al quedarse callado; este es el tope de seguridad.
     this.listenTimer = setTimeout(() => {
       if (this.listener && this.listener.isListening) this.listener.stop();
-    }, this.config.maxRecordingSeconds * 1000);
+    }, 12000);
   }
 
   #onSpeechEnd(result) {
@@ -253,6 +258,7 @@ export class UI {
     if (this.state !== 'listening') return;
     const text = (result && result.text) || '';
     if (!text) {
+      this.speechBroken += 1;
       this.#setState('idle');
       if (result && result.failed) {
         this.#setStatus('No te pude entender con el reconocimiento del teléfono. Prueba otra vez.');
@@ -463,15 +469,24 @@ export class UI {
 
   async #acquireWakeLock() {
     try {
-      if (!('wakeLock' in navigator) || this.wakeLock) return;
+      if (!('wakeLock' in navigator)) return;
+      if (this.wakeLock) return;
       this.wakeLock = await navigator.wakeLock.request('screen');
       this.wakeLock.addEventListener('release', () => { this.wakeLock = null; });
     } catch (_) { /* sin wake lock: la app funciona igual */ }
+    // En sesiones largas el sistema puede soltarlo: se vuelve a pedir cada medio minuto.
+    if (!this.wakeTimer) {
+      this.wakeTimer = setInterval(() => {
+        if (this.handsFree && !this.wakeLock && document.visibilityState === 'visible') this.#acquireWakeLock();
+      }, 30000);
+    }
   }
 
   #releaseWakeLock() {
     try { if (this.wakeLock) this.wakeLock.release(); } catch (_) {}
     this.wakeLock = null;
+    if (this.wakeTimer) clearInterval(this.wakeTimer);
+    this.wakeTimer = null;
   }
 
   #onTooMuchSilence() {
