@@ -349,7 +349,12 @@ export class UI {
     this.el.keyTest.disabled = true;
     try {
       const result = await this.gemini.testKey();
-      this.#keyMessage('Funciona. Respondió con "' + (result.text || 'listo') + '" (' + result.model + ').', 'ok');
+      if (result.voice && result.voice.ok) {
+        this.#keyMessage('Funciona. La conversación y la voz están listas.', 'ok');
+      } else {
+        const detail = result.voice ? friendlyError(result.voice.error) : '';
+        this.#keyMessage('La conversación funciona, pero la voz no. ' + detail, 'bad');
+      }
     } catch (error) {
       this.#keyMessage(friendlyError(error), 'bad');
     } finally {

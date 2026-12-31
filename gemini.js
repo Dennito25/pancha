@@ -57,7 +57,22 @@ export class GeminiClient {
         return { text: trimReply(reply, this.config.maxReplyChars), interactionId: json.id || null, model: model };
       } catch (error) {
         lastError = error;
-        if (!isModelProblem(error)) break;
+        if (isModelProblem(error)) break;
+        // Si falló por el hilo de la conversación, se intenta de nuevo sin él
+        // (se pierde el contexto, pero él igual recibe respuesta).
+        if (previousInteractionId) {
+          try {
+            delete body.previous_interaction_id;
+            const json = await this.#post('/interactions', body, signal);
+            const reply = extractText(json);
+            if (reply) return { text: trimReply(reply, this.config.maxReplyChars), interactionId: json.id || null, model: model };
+          } catch (second) {
+            lastError = second;
+            if (!isModelProblem(second)) break;
+          }
+        } else {
+          break;
+        }
       }
     }
 
@@ -130,6 +145,7 @@ export class GeminiClient {
 
   // ---------- probar la clave ----------
 
+  // Revisa las dos cosas: que la conversación funcione y que la voz también.
   async testKey() {
     const model = this.config.chatModels[0];
     const json = await this.#post('/interactions', {
@@ -137,7 +153,15 @@ export class GeminiClient {
       input: 'Responde solo: listo'
     }, null);
     const text = extractText(json);
-    return { ok: true, model: model, text: text };
+
+    let voice = { ok: false, model: null, error: null };
+    try {
+      const spoken = await this.speak('Hola, te escucho.');
+      voice = { ok: true, model: spoken.model, error: null };
+    } catch (error) {
+      voice = { ok: false, model: null, error: error };
+    }
+    return { ok: true, model: model, text: text, voice: voice };
   }
 
   // ---------- por dentro ----------
