@@ -490,6 +490,12 @@ export class UI {
     down.textContent = 'Descargar';
     down.addEventListener('click', (event) => { event.stopPropagation(); this.#downloadTurn(turnId); });
 
+    const repetir = document.createElement('button');
+    repetir.type = 'button';
+    repetir.className = 'turnBtn repetir';
+    repetir.textContent = 'Repetir';
+    repetir.addEventListener('click', (event) => { event.stopPropagation(); this.#replayTurn(turnId); });
+
     const shorter = document.createElement('button');
     shorter.type = 'button';
     shorter.className = 'turnBtn shorter';
@@ -498,6 +504,7 @@ export class UI {
     shorter.addEventListener('click', (event) => { event.stopPropagation(); this.#askShorter(); });
 
     bar.appendChild(listen);
+    bar.appendChild(repetir);
     bar.appendChild(shorter);
     bar.appendChild(share);
     bar.appendChild(down);
@@ -586,7 +593,8 @@ export class UI {
       await this.player.play(blob);
     } catch (error) {
       this.#markPlaying(turnId, false);
-      this.#setStatus('No pude recuperar ese audio. Prueba de nuevo.', true);
+      if (this.#speakLocal(text)) return;
+      this.#setStatus('No salió la voz de ese mensaje. Te queda por escrito.', true);
     }
   }
 
@@ -717,6 +725,26 @@ export class UI {
     await this.#ask({ audioBase64: this.lastAudio, hint: 'No se entendió bien la primera vez. Escucha otra vez con cuidado y respóndeme.' });
   }
 
+  #speakLocal(text) {
+    const chilean = findChileanVoice();
+    if (!chilean) return false;
+    try {
+      this.player.mode = 'local';
+      const ok = this.player.playText(String(text || ''), chilean);
+      if (ok) {
+        this.#setStatus('Te lo leo con la voz del teléfono.');
+        // a veces el teléfono acepta el texto y no dice nada: si a los 1,3 s no arrancó, se avisa
+        setTimeout(() => {
+          const sono = (window.speechSynthesis && window.speechSynthesis.speaking) || this.player.hasAudio;
+          if (!sono) this.#setStatus('La voz del teléfono no arrancó. Te queda por escrito.', true);
+        }, 1300);
+      }
+      return !!ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
   async #speak(text, turnId = '') {
     this.#setState('speaking');
     this.#setStatus('Hablando…');
@@ -738,12 +766,20 @@ export class UI {
       if (turnId) this.#storeAudio(turnId, blob);
       if (turnId) { this.playingTurnId = turnId; this.#markPlaying(turnId, true); }
       this.player.mode = 'natural';
-      await this.player.play(blob);
+      try {
+        await this.player.play(blob);
+      } catch (_) {
+        // el navegador no dejó sonar: al menos que lo diga la voz del teléfono
+        if (!this.#speakLocal(spoken)) throw _;
+      }
       this.#renderButtons();
     } catch (error) {
       console.error('Voz:', error);
+      // Plan B: la voz chilena del teléfono no gasta cuota y casi siempre está.
+      if (this.#speakLocal(spoken)) return;
       this.#setState('idle');
-      this.#setStatus('Te lo dejo por escrito: ahora no pude generar la voz.');
+      this.#setStatus('No pude sacar la voz ahora. Te queda por escrito.');
+      this.#renderButtons();
     }
   }
 
@@ -980,7 +1016,7 @@ export class UI {
     } else if (state === 'paused') {
       this.#setStatus('En pausa.');
     } else if (state === 'blocked') {
-      this.#setStatus('Toca ▶ Seguir para escuchar la respuesta.');
+      this.#setStatus('El navegador no dejó sonar. Toca el mensaje para escucharlo.');
     }
     this.#renderButtons();
   }
