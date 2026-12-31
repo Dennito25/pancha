@@ -758,11 +758,25 @@ export class UI {
     try {
       let blob = this.voiceCache.get(cacheKey);
       if (!blob) {
-        const voice = await this.gemini.speak(spoken);
+        let voice = null;
+        try {
+          voice = await this.gemini.speak(spoken);
+        } catch (error) {
+          // Si el texto es muy largo y la voz falla, se prueba con el principio:
+          // muchas veces el límite es el largo, no la cuota.
+          if (spoken.length > 500) {
+            const corte = spoken.slice(0, 500);
+            const punto = corte.lastIndexOf('. ');
+            const corto = (punto > 200 ? corte.slice(0, punto + 1) : corte).trim();
+            if (corto.length < spoken.length) voice = await this.gemini.speak(corto);
+          }
+          if (!voice) throw error;
+        }
         blob = voice.blob;
         if (this.voiceCache.size >= 12) this.voiceCache.clear();
         this.voiceCache.set(cacheKey, blob);
       }
+      this.ttsFails = 0;
       if (turnId) this.#storeAudio(turnId, blob);
       if (turnId) { this.playingTurnId = turnId; this.#markPlaying(turnId, true); }
       this.player.mode = 'natural';
@@ -775,6 +789,15 @@ export class UI {
       this.#renderButtons();
     } catch (error) {
       console.error('Voz:', error);
+      this.ttsFails = (this.ttsFails || 0) + 1;
+      // Si la voz de Google ya falló dos veces seguidas, se queda con la del teléfono.
+      if (this.ttsFails >= 2 && this.voiceMode !== 'local' && findChileanVoice()) {
+        this.voiceMode = 'local';
+        writeChoice('pancha.voiceMode', 'local');
+        this.#renderVoicePicker();
+        this.#updateFileButtons();
+        this.#setStatus('La voz de Google está fallando, así que sigo con la del teléfono. La cambias en Configuración.');
+      }
       // Plan B: la voz chilena del teléfono no gasta cuota y casi siempre está.
       if (this.#speakLocal(spoken)) return;
       this.#setState('idle');
