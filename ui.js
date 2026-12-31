@@ -9,6 +9,7 @@ import { VoiceListener, speechSupported } from './speech.js';
 import { findChileanVoice, waitForVoices } from './voice.js';
 import { getApiKey, saveApiKey, getTheme, setTheme, applyTheme } from './settings.js';
 import { MODES, MODE_ORDER, getMode, detectMode, DEFAULT_MODE } from './modes.js';
+import { parseRide, describeRide, ridePayload, sendRide, enqueue, getSyncKey, saveSyncKey, readQueue } from './rides.js';
 import { buildSystemPrompt, getCustomPersonality, saveCustomPersonality, resetPersonality, DEFAULT_PERSONALITY } from './personality.js';
 import { listNotes, listByKind, listForMode, addNote, moveNote, removeNote, removeLastNote, clearNotes, totalChars, setNoteMode } from './memory.js';
 
@@ -42,6 +43,7 @@ export class UI {
     this.memorize = readFlag('pancha.memorize', false);
     this.mode = readChoice('pancha.mode', DEFAULT_MODE);
     this.fluid = readFlag('pancha.fluid', false);
+    this.pendingRide = null;
     this.silenceSeconds = Number(readChoice('pancha.silenceSeconds', String(config.fluid.silenceSeconds))) || config.fluid.silenceSeconds;
     this.lastUserText = '';
     this.voiceCache = new Map();
@@ -94,6 +96,9 @@ export class UI {
       appVersion: byId('appVersion'),
       updateBtn: byId('updateBtn'),
       sos: byId('sosBtn'),
+      mcKeyInput: byId('mcKeyInput'),
+      mcKeySave: byId('mcKeySave'),
+      mcKeyMsg: byId('mcKeyMsg'),
       fluidToggle: byId('fluidToggle'),
       silenceSelect: byId('silenceSelect'),
       clearSheet: byId('clearSheet'),
@@ -151,6 +156,17 @@ export class UI {
   #wire() {
     this.el.mic.addEventListener('click', () => this.#onMic());
     if (this.el.sos) this.el.sos.addEventListener('click', () => this.#emergency());
+    if (this.el.mcKeySave) {
+      this.el.mcKeySave.addEventListener('click', () => {
+        const ok = saveSyncKey(this.el.mcKeyInput.value);
+        this.el.mcKeyInput.value = '';
+        if (this.el.mcKeyMsg) {
+          this.el.mcKeyMsg.textContent = ok && getSyncKey() ? 'Clave guardada. Desde ahora anoto las carreras en la planilla.' : 'No pude guardarla.';
+          this.el.mcKeyMsg.className = 'keyMsg ' + (ok && getSyncKey() ? 'ok' : 'bad');
+        }
+        this.#setStatus(ok && getSyncKey() ? 'Clave de Mis Carreras guardada.' : 'No pude guardar la clave.', !(ok && getSyncKey()));
+      });
+    }
     if (this.el.fluidToggle) {
       this.el.fluidToggle.checked = this.fluid;
       this.el.fluidToggle.addEventListener('change', () => this.#setFluid(this.el.fluidToggle.checked));
@@ -1354,6 +1370,64 @@ export class UI {
     this.#setStatus('Abrí WhatsApp con el mensaje y tu ubicación. Solo tienes que apretar enviar.');
   }
 
+  async #saveRide(ride) {
+    const payload = ridePayload(ride);
+    this.#addTurn('assistant', 'Anotada: ' + describeRide(ride) + '.');
+    this.#confirmSpoken('Anotada, mi rey.');
+    this.#logRide(payload);
+    const res = await sendRide(payload);
+    let aviso = '';
+    let malo = false;
+    if (res.ok) {
+      aviso = 'Carrera anotada en la planilla de Mis Carreras.';
+    } else if (res.sinClave) {
+      enqueue(payload);
+      aviso = 'La guardé acá. Falta la clave de Mis Carreras para que se anote en la planilla.';
+      malo = true;
+    } else {
+      enqueue(payload);
+      aviso = 'No pude llegar a la planilla (' + (res.error || 'sin señal') + '). Quedó guardada y la mando después.';
+      malo = true;
+    }
+    this.#setStatus(aviso, malo);
+    // que el aviso no lo borre el "toca el micrófono" cuando termina de hablar
+    setTimeout(() => { if (this.state === 'idle') this.#setStatus(aviso, malo); }, 1500);
+  }
+
+  #logRide(payload) {
+    try {
+      const raw = localStorage.getItem('pancha.ridesLog');
+      const lista = raw ? JSON.parse(raw) : [];
+      lista.push(payload);
+      localStorage.setItem('pancha.ridesLog', JSON.stringify(lista.slice(-200)));
+    } catch (_) {}
+  }
+
+  #closeShift() {
+    let lista = [];
+    try { lista = JSON.parse(localStorage.getItem('pancha.ridesLog') || '[]'); } catch (_) { lista = []; }
+    const hoy = new Date();
+    const dos = (n) => String(n).padStart(2, '0');
+    const fecha = dos(hoy.getDate()) + '-' + dos(hoy.getMonth() + 1) + '-' + hoy.getFullYear();
+    const deHoy = lista.filter((r) => r.fecha === fecha);
+    if (!deHoy.length) {
+      this.#addTurn('assistant', 'No tengo carreras anotadas hoy.');
+      this.#confirmSpoken('No tengo carreras anotadas hoy.');
+      this.#setStatus('Sin carreras hoy.');
+      return;
+    }
+    const bruto = deHoy.reduce((s, r) => s + (Number(r.valor) || 0), 0);
+    const comision = Math.round(bruto * 0.1261);
+    const neto = bruto - comision;
+    const pendientes = readQueue().length;
+    const resumen = 'Hoy llevas ' + deHoy.length + (deHoy.length === 1 ? ' carrera' : ' carreras') +
+      ', ' + plata(bruto) + ' bruto, ' + plata(neto) + ' después de comisión.' +
+      (pendientes ? ' Ojo: ' + pendientes + ' sin anotar en la planilla.' : '');
+    this.#addTurn('assistant', resumen);
+    this.#confirmSpoken(resumen);
+    this.#setStatus('Cuadre del día listo.');
+  }
+
   #toggleMemorize() {
     this.memorize = !this.memorize;
     writeFlag('pancha.memorize', this.memorize);
@@ -1416,6 +1490,35 @@ export class UI {
         this.#confirmSpoken('No tengo nada guardado que borrar.');
       }
       vibrate(15);
+      return true;
+    }
+
+    // --- carreras dictadas ---
+    if (this.pendingRide && YES_RE.test(clean)) {
+      const ride = this.pendingRide;
+      this.pendingRide = null;
+      this.#saveRide(ride);
+      return true;
+    }
+    if (this.pendingRide && NO_RE.test(clean)) {
+      this.pendingRide = null;
+      this.#addTurn('assistant', 'Ya, no la anoto.');
+      this.#confirmSpoken('Ya, no la anoto.');
+      this.#setStatus('Carrera cancelada.');
+      return true;
+    }
+    if (/^\s*(cierra|cerrar|cierre)\s+(el\s+)?turno/i.test(clean) || /^\s*cuadre\b/i.test(clean)) {
+      this.#closeShift();
+      return true;
+    }
+    const carrera = parseRide(clean);
+    if (carrera && (carrera.valor || carrera.origen || carrera.destino)) {
+      this.pendingRide = carrera;
+      const frase = '¿La anoto? ' + describeRide(carrera) + '.';
+      this.#addTurn('assistant', frase);
+      this.#confirmSpoken(frase);
+      this.#setStatus('Dime "sí" y la anoto en la planilla.');
+      vibrate(20);
       return true;
     }
 
@@ -1571,6 +1674,13 @@ function vibrate(ms) {
   try {
     if (navigator.vibrate) navigator.vibrate(ms);
   } catch (_) { /* sin vibración */ }
+}
+
+const YES_RE = /^\s*(s[ií]|dale|ya|claro|correcto|an[oó]tala|anotala|eso|as[ií] es|obvio|de una)(?![a-záéíóúñ])/i;
+const NO_RE = /^\s*(no|nop|nada|d[eé]jalo|dejalo|cancela|olv[ií]dala)(?![a-záéíóúñ])/i;
+
+function plata(n) {
+  return '$' + Number(n || 0).toLocaleString('es-CL');
 }
 
 function fechaCorta() {
