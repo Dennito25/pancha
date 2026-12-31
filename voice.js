@@ -11,16 +11,62 @@ export function speechVoices() {
 
 const norm = (voice) => String((voice && voice.lang) || '').replace('_', '-').toLowerCase();
 
-export function findChileanVoice() {
-  const voices = speechVoices();
-  const chilean = voices.filter((voice) => norm(voice).startsWith('es-cl'));
-  if (chilean.length) return chilean.find((voice) => voice.localService) || chilean[0];
-  return null;
+// Orden de preferencia: Chile primero, después el español neutro y los acentos
+// que más se le parecen. Cualquier voz en español sirve: si el teléfono no trae
+// la chilena, igual habla en español en vez de quedarse callado.
+const PREFERENCE = ['es-cl', 'es-419', 'es-mx', 'es-us', 'es-es'];
+
+function rank(voice) {
+  const lang = norm(voice);
+  for (let i = 0; i < PREFERENCE.length; i += 1) {
+    if (lang === PREFERENCE[i] || lang.startsWith(PREFERENCE[i])) return i;
+  }
+  return PREFERENCE.length;
 }
 
+export function findSpanishVoice() {
+  const spanish = speechVoices().filter((voice) => norm(voice).startsWith('es'));
+  if (!spanish.length) return null;
+  spanish.sort((a, b) => rank(a) - rank(b) || (b.localService ? 1 : 0) - (a.localService ? 1 : 0));
+  return spanish[0];
+}
+
+// Se mantiene el nombre viejo para no tocar todos los llamados: devuelve la
+// mejor voz en español que tenga el teléfono (chilena si la hay).
+export const findChileanVoice = findSpanishVoice;
+
 export function anySpanishVoice() {
-  const voices = speechVoices();
-  return voices.find((voice) => norm(voice).startsWith('es')) || null;
+  return findSpanishVoice();
+}
+
+export function voiceLabel(voice) {
+  if (!voice) return '';
+  const name = String(voice.name || '').trim();
+  const lang = String(voice.lang || '').replace('_', '-');
+  if (name && lang) return name + ' (' + lang + ')';
+  return name || lang;
+}
+
+// Android suele entregar la lista vacía la primera vez y llenarla después.
+// Aquí se avisa cada vez que cambia la lista, y además se revisa un par de
+// veces al principio por si el navegador no dispara el evento.
+export function watchVoices(onChange) {
+  if (!window.speechSynthesis || typeof onChange !== 'function') return () => {};
+  let lastKey = '';
+  const check = () => {
+    const list = speechVoices();
+    const key = list.map((v) => norm(v) + '|' + (v.name || '')).join(',');
+    if (key === lastKey) return;
+    lastKey = key;
+    try { onChange(list); } catch (_) {}
+  };
+  try { window.speechSynthesis.addEventListener('voiceschanged', check); } catch (_) {}
+  const timers = [500, 1500, 3500, 8000].map((ms) => setTimeout(check, ms));
+  check();
+  return () => {
+    try { window.speechSynthesis.removeEventListener('voiceschanged', check); } catch (_) {}
+    timers.forEach((t) => clearTimeout(t));
+  };
 }
 
 // En algunos navegadores las voces llegan un rato después de cargar la página.

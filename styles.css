@@ -319,9 +319,10 @@ html, body {
 }
 .sheetInner h2 { margin: 0 0 16px; font-size: 1.25rem; }
 .sheetInner label { font-weight: 650; font-size: 0.95rem; display: block; margin-bottom: 8px; }
-.keyRow { display: flex; gap: 8px; }
+.keyRow { display: flex; gap: 8px; flex-wrap: wrap; }
 .keyRow input {
-  flex: 1;
+  flex: 1 1 140px;
+  min-width: 0;
   padding: 14px 16px;
   border-radius: 16px;
   border: 1px solid var(--line);

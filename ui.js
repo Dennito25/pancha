@@ -6,7 +6,7 @@ import { Player } from './player.js';
 import { Conversation } from './conversation.js';
 import { stripLinks, looksLikeSearchRequest } from './search.js';
 import { VoiceListener, speechSupported } from './speech.js';
-import { findChileanVoice, waitForVoices } from './voice.js';
+import { findChileanVoice, voiceLabel, watchVoices } from './voice.js';
 import { getApiKey, saveApiKey, getTheme, setTheme, applyTheme } from './settings.js';
 import { MODES, MODE_ORDER, getMode, detectMode, DEFAULT_MODE } from './modes.js';
 import { parseRide, describeRide, ridePayload, sendRide, enqueue, getSyncKey, saveSyncKey, readQueue } from './rides.js';
@@ -191,7 +191,9 @@ export class UI {
       this.el.voiceNatural.addEventListener('click', () => this.#setVoiceMode('natural'));
       this.el.voiceLocal.addEventListener('click', () => this.#setVoiceMode('local'));
       this.#renderVoicePicker();
-      waitForVoices().then(() => this.#renderVoicePicker());
+      // La lista de voces del teléfono puede llegar vacía y llenarse después:
+      // cuando aparezca una voz en español se vuelve a habilitar la opción.
+      this.stopVoiceWatch = watchVoices(() => this.#renderVoicePicker());
     }
     if (this.el.searchToggle) {
       this.el.searchToggle.checked = this.searchOn;
@@ -1051,7 +1053,7 @@ export class UI {
   #setVoiceMode(mode) {
     const chilean = findChileanVoice();
     if (mode === 'local' && !chilean) {
-      this.#setStatus('Este navegador no tiene voz chilena instalada, así que seguimos con la natural.', true);
+      this.#setStatus('Este navegador no tiene ninguna voz en español, así que seguimos con la natural.', true);
       this.voiceMode = 'natural';
     } else {
       this.voiceMode = mode;
@@ -1073,10 +1075,10 @@ export class UI {
     this.el.voiceLocal.classList.toggle('active', local);
     this.el.voiceLocal.disabled = !chilean;
     if (chilean) {
-      this.el.voiceNote.textContent = 'Encontré la voz chilena del teléfono: ' + (chilean.name || 'es-CL') + '.';
+      this.el.voiceNote.textContent = 'Voz del teléfono: ' + (voiceLabel(chilean) || 'español') + '.';
       this.el.voiceNote.className = 'hint';
     } else {
-      this.el.voiceNote.textContent = 'Este navegador no trae voz chilena, así que solo está la natural.';
+      this.el.voiceNote.textContent = 'Este navegador no trae ninguna voz en español, así que solo está la natural.';
       this.el.voiceNote.className = 'hint';
     }
   }
