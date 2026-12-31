@@ -193,7 +193,7 @@ export class GeminiClient {
             content: [{
               type: 'text',
               text: clean,
-              annotations: [{ type: 'speech_metadata', style: 'cercana, alegre y conversacional' }]
+              annotations: [{ type: 'speech_metadata', style: this.config.voiceStyle || 'conversación relajada' }]
             }]
           }],
           response_format: { type: 'audio' },

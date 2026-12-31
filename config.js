@@ -30,6 +30,9 @@ export const CONFIG = {
   // Voz femenina de Google (voces predefinidas del TTS).
   voice: 'Sulafat',
   voiceLanguage: 'es-CL',
+  // Instrucción corta de estilo para la voz. Google recomienda que sea breve:
+  // los párrafos largos hacen que la voz se vaya de tono entre respuestas.
+  voiceStyle: 'español de Chile, acento chileno de Arica, conversación entre amigos, cálido y relajado, sin apuro, no es locutora',
 
   // Límites de la conversación.
   maxRecordingSeconds: 30,
