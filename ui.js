@@ -61,8 +61,10 @@ export class UI {
       empty: byId('emptyState'),
       status: byId('status'),
       mic: byId('micBtn'),
-      replay: byId('replayBtn'),
-      pause: byId('pauseBtn'),
+      modeBtnMain: byId('modeBtnMain'),
+      modeBtnLabel: byId('modeBtnLabel'),
+      modeSheet: byId('modeSheet'),
+      modeSheetClose: byId('modeSheetClose'),
       hands: byId('handsBtn'),
       typeBtn: byId('typeBtn'),
       textRow: byId('textRow'),
@@ -138,8 +140,9 @@ export class UI {
 
   #wire() {
     this.el.mic.addEventListener('click', () => this.#onMic());
-    this.el.replay.addEventListener('click', () => this.player.replay());
-    this.el.pause.addEventListener('click', () => this.player.toggle());
+    if (this.el.modeBtnMain) this.el.modeBtnMain.addEventListener('click', () => this.#toggleModeSheet(true));
+    if (this.el.modeSheetClose) this.el.modeSheetClose.addEventListener('click', () => this.#toggleModeSheet(false));
+    if (this.el.modeSheet) this.el.modeSheet.addEventListener('click', (event) => { if (event.target === this.el.modeSheet) this.#toggleModeSheet(false); });
     this.el.hands.addEventListener('click', () => this.#setHandsFree(!this.handsFree));
     if (this.el.memorize) this.el.memorize.addEventListener('click', () => this.#toggleMemorize());
     for (const btn of this.el.modeBtns) {
@@ -901,12 +904,7 @@ export class UI {
   #renderButtons() {
     const showDone = this.handsFree || this.state === 'listening' || this.state === 'speaking' || this.state === 'thinking';
     if (this.el.done) this.el.done.hidden = !showDone;
-    const hasAudio = this.player.hasAudio;
-    this.el.replay.disabled = !hasAudio;
-    this.el.pause.disabled = !hasAudio;
-    const paused = this.player.audio.paused;
-    this.el.pause.querySelector('.lbl').textContent = hasAudio && !paused ? 'Pausar' : 'Seguir';
-    this.el.pause.querySelector('.glyph').textContent = hasAudio && !paused ? '❙❙' : '▶';
+    if (this.el.modeBtnLabel) this.el.modeBtnLabel.textContent = getMode(this.mode).label;
   }
 
   #onPlayerState(state) {
@@ -1121,6 +1119,11 @@ export class UI {
 
   // ---------- modos ----------
 
+  #toggleModeSheet(open) {
+    if (!this.el.modeSheet) return;
+    this.el.modeSheet.hidden = !open;
+  }
+
   #applyMode(id, { announce = false } = {}) {
     const mode = getMode(id);
     this.mode = mode.id;
@@ -1131,6 +1134,8 @@ export class UI {
       this.el.modeBadge.textContent = mode.short;
     }
     for (const btn of this.el.modeBtns) btn.classList.toggle('active', btn.getAttribute('data-mode') === this.mode);
+    if (this.el.modeBtnLabel) this.el.modeBtnLabel.textContent = mode.label;
+    this.#toggleModeSheet(false);
     if (this.gemini.setVoiceStyle) this.gemini.setVoiceStyle(mode.voiceStyle || '');
     this.#refreshPrompt();
     if (announce) {
