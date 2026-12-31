@@ -87,13 +87,34 @@ export function isCustom() {
 }
 
 // Arma el prompt completo: la personalidad (la suya o la original), las reglas que no se
-// tocan al final, y las notas que él guardó en la carpeta.
-export function buildSystemPrompt({ notes = [] } = {}) {
+// tocan al final, lo que Pancha tiene guardado en la carpeta y cómo se guarda.
+export function buildSystemPrompt({ notes = [], info = [], habla = [], memorize = false } = {}) {
   const custom = getCustomPersonality();
   const parts = [custom || DEFAULT_PERSONALITY, '', HARD_RULES];
-  if (notes.length) {
-    parts.push('', 'Cosas que Denni te pidió recordar (úsalas cuando vengan al caso, no las recites):');
-    for (const note of notes.slice(0, 20)) parts.push('- ' + String(note.text || '').slice(0, 300));
+
+  // Compatibilidad: si llega la lista vieja, cuenta como información.
+  const infoList = (info && info.length ? info : notes) || [];
+  const hablaList = habla || [];
+
+  if (infoList.length) {
+    parts.push('', 'LO QUE SABES DE DENNI (información que él te pidió guardar; úsala cuando venga al caso, no la recites):');
+    for (const note of infoList.slice(-40)) parts.push('- ' + String(note.text || '').slice(0, 300));
   }
+  if (hablaList.length) {
+    parts.push('', 'CÓMO HABLA DENNI (sus palabras, muletillas y apodos; habla tú también así, sin exagerar):');
+    for (const note of hablaList.slice(-40)) parts.push('- ' + String(note.text || '').slice(0, 300));
+  }
+
+  parts.push('',
+    'MEMORIA',
+    '- Cuando Denni te pide memorizar, guardar, anotar o acordarse de algo, agrega al final de tu respuesta una línea aparte así: [[RECUERDO: el dato en pocas palabras]]. Esa línea no se muestra ni se escucha: la app la guarda en Mi carpeta.',
+    '- Si lo que guardas es sobre cómo habla él (una palabra, una muletilla, un apodo, una forma de escribir), usa [[RECUERDO HABLA: ...]].',
+    '- Si te pide olvidar o borrar algo guardado, agrega [[OLVIDA]] y no inventes que borraste otra cosa.',
+    '- Cuando guardas algo, confírmalo en una frase corta ("guardado, mi rey"). Cuando no guardaste nada, no digas que guardaste.');
+
+  if (memorize) {
+    parts.push('', 'MODO MEMORIZAR PRENDIDO: todo lo que Denni diga en esta conversación se está guardando en Mi carpeta. No lo anuncies en cada respuesta; solo conversa normal.');
+  }
+
   return parts.join('\n');
 }

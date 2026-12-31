@@ -215,6 +215,29 @@ html, body {
   gap: 10px;
   padding: 4px 0 2px;
 }
+.memoBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 100%;
+  padding: 13px 16px;
+  border-radius: 18px;
+  border: 1px dashed var(--line);
+  background: var(--card);
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.memoBtn svg { width: 20px; height: 20px; fill: currentColor; flex: 0 0 auto; }
+.memoBtn.on {
+  background: linear-gradient(160deg, #ffd76a, #f0a92a);
+  color: #3a2704;
+  border: 1px solid transparent;
+  box-shadow: 0 8px 20px rgba(240, 169, 42, 0.35);
+}
+.memoBtn.on svg { fill: #3a2704; }
 .sideBtn {
   display: flex;
   flex-direction: column;
@@ -445,7 +468,7 @@ hr { border: none; border-top: 1px solid var(--line); margin: 20px 0 4px; }
   .app {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 400px;
-    grid-template-rows: auto 1fr auto auto auto auto auto;
+    grid-template-rows: auto 1fr auto auto auto auto auto auto;
     column-gap: 28px;
     row-gap: 10px;
     max-width: 1400px;
@@ -456,9 +479,10 @@ hr { border: none; border-top: 1px solid var(--line); margin: 20px 0 4px; }
   .replyActions { grid-column: 2; grid-row: 2; align-self: center; }
   .status { grid-column: 2; grid-row: 3; }
   .textRow { grid-column: 2; grid-row: 4; }
-  .controls { grid-column: 2; grid-row: 5; }
-  .doneBtn { grid-column: 2; grid-row: 6; }
-  .typeBtn { grid-column: 2; grid-row: 7; justify-self: center; }
+  .memoBtn { grid-column: 2; grid-row: 5; }
+  .controls { grid-column: 2; grid-row: 6; }
+  .doneBtn { grid-column: 2; grid-row: 7; }
+  .typeBtn { grid-column: 2; grid-row: 8; justify-self: center; }
   .turn { max-width: 92%; }
   .micBtn { width: 160px; height: 160px; }
   .micBtn svg { width: 68px; height: 68px; }
@@ -484,3 +508,38 @@ hr { border: none; border-top: 1px solid var(--line); margin: 20px 0 4px; }
 .segBtn.active { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 .segBtn.active .segHint { color: var(--accent-ink); opacity: 0.75; }
 .segBtn:disabled { opacity: 0.45; }
+
+/* ---- recuerdos en Mi carpeta ---- */
+.memoryUsing {
+  margin: 2px 0 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 0.9rem;
+}
+.memoHead {
+  display: flex; align-items: center; justify-content: space-between;
+  font-weight: 650; font-size: 0.98rem; margin: 14px 0 2px;
+}
+.memoCount {
+  font-size: 0.8rem; font-weight: 600; color: var(--text-soft);
+  border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px;
+}
+.memoSub { margin: 0 0 8px; color: var(--text-soft); font-size: 0.8rem; }
+.memoryRow { display: flex; gap: 8px; margin-top: 8px; }
+.memoryRow input { flex: 1; }
+.miniSelect {
+  border-radius: 12px; border: 1px solid var(--line); background: var(--card);
+  color: var(--text); font-size: 0.85rem; padding: 8px 6px;
+}
+.memoryItem .move {
+  border: none; background: transparent; color: var(--text-soft);
+  font-size: 0.95rem; line-height: 1; padding: 2px 4px; cursor: pointer;
+}
+.memoryWarn {
+  margin: 10px 0 0; padding: 10px 12px; border-radius: 12px;
+  background: rgba(225, 75, 57, 0.12); color: var(--danger);
+  border: 1px solid rgba(225, 75, 57, 0.35); font-size: 0.84rem;
+}

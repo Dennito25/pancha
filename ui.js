@@ -9,7 +9,7 @@ import { VoiceListener, speechSupported } from './speech.js';
 import { findChileanVoice, waitForVoices } from './voice.js';
 import { getApiKey, saveApiKey, getTheme, setTheme, applyTheme } from './settings.js';
 import { buildSystemPrompt, getCustomPersonality, saveCustomPersonality, resetPersonality, DEFAULT_PERSONALITY } from './personality.js';
-import { listNotes, addNote, removeNote, clearNotes } from './memory.js';
+import { listNotes, listByKind, addNote, moveNote, removeNote, removeLastNote, clearNotes, totalChars } from './memory.js';
 
 const HANDS_FREE_KEY = 'pancha.handsFree';
 
@@ -37,6 +37,8 @@ export class UI {
     this.speechBroken = 0;
     this.searchOn = readFlag('pancha.searchOn', true);
     this.voiceMode = readChoice('pancha.voiceMode', 'natural');
+    this.memorize = readFlag('pancha.memorize', false);
+    this.lastUserText = '';
     this.voiceCache = new Map();
     this.el = {};
   }
@@ -78,7 +80,14 @@ export class UI {
       personaSave: byId('personaSave'),
       personaReset: byId('personaReset'),
       personaMsg: byId('personaMsg'),
-      memoryList: byId('memoryList'),
+      memorize: byId('memorizeBtn'),
+      memoryInfo: byId('memoryInfo'),
+      memoryHabla: byId('memoryHabla'),
+      memoryUsing: byId('memoryUsing'),
+      infoCount: byId('infoCount'),
+      hablaCount: byId('hablaCount'),
+      memoryKind: byId('memoryKind'),
+      memoryWarn: byId('memoryWarn'),
       memoryInput: byId('memoryInput'),
       memoryAdd: byId('memoryAdd'),
       memoryClear: byId('memoryClear'),
@@ -109,6 +118,8 @@ export class UI {
       this.#openSettings('Hola. Para partir, pega aquí tu clave de Google AI Studio.');
     }
     this.#renderButtons();
+    this.#updateMemorizeButton();
+    this.#renderMemory();
   }
 
   #wire() {
@@ -116,6 +127,7 @@ export class UI {
     this.el.replay.addEventListener('click', () => this.player.replay());
     this.el.pause.addEventListener('click', () => this.player.toggle());
     this.el.hands.addEventListener('click', () => this.#setHandsFree(!this.handsFree));
+    if (this.el.memorize) this.el.memorize.addEventListener('click', () => this.#toggleMemorize());
     if (this.el.voiceNatural) {
       this.el.voiceNatural.addEventListener('click', () => this.#setVoiceMode('natural'));
       this.el.voiceLocal.addEventListener('click', () => this.#setVoiceMode('local'));
@@ -282,6 +294,7 @@ export class UI {
     vibrate(15);
     this.lastAudio = '';
     this.#addTurn('user', text);
+    if (this.#handleUserText(text)) { this.#renderButtons(); this.#maybeListenAgain(); return; }
     this.busy = true;
     this.#setState('thinking');
     this.#setStatus('Un segundo…');
@@ -355,6 +368,7 @@ export class UI {
       this.#addTurn('assistant', 'Ya, listo. Cualquier cosa me tocas el micrófono.');
       return;
     }
+    if (this.#handleUserText(text)) { this.#renderButtons(); this.#maybeListenAgain(); return; }
     this.#setState('thinking');
     this.#setStatus('Un segundo…');
     this.busy = true;
@@ -373,6 +387,8 @@ export class UI {
         search: payload.search !== false && this.searchOn && looksLikeSearchRequest(payload.text || '', this.config.searchWords),
         previousInteractionId: this.conversation.interactionId
       });
+      const memorized = this.#applyMemoryMarkers(result.text);
+      result.text = memorized.text;
       const wantsEnd = /\[fin\]/i.test(result.text);
       const cleanText = result.text.replace(/\[fin\]/ig, '').trim();
       result.text = cleanText || result.text;
@@ -708,7 +724,11 @@ export class UI {
 
   #refreshPrompt() {
     try {
-      this.gemini.setSystemPrompt(buildSystemPrompt({ notes: listNotes() }));
+      this.gemini.setSystemPrompt(buildSystemPrompt({
+        info: listByKind('info'),
+        habla: listByKind('habla'),
+        memorize: this.memorize
+      }));
     } catch (error) {
       console.error('Personalidad:', error);
     }
@@ -742,17 +762,39 @@ export class UI {
   }
 
   #renderMemory() {
-    const notes = listNotes();
-    const box = this.el.memoryList;
+    const info = listByKind('info');
+    const habla = listByKind('habla');
+    const total = info.length + habla.length;
+    if (this.el.infoCount) this.el.infoCount.textContent = String(info.length);
+    if (this.el.hablaCount) this.el.hablaCount.textContent = String(habla.length);
+    if (this.el.memoryUsing) {
+      this.el.memoryUsing.textContent = total
+        ? 'Pancha está usando estos ' + total + ' recuerdos en cada respuesta: ' + info.length + ' de información y ' + habla.length + ' de cómo hablas.'
+        : 'Pancha todavía no tiene nada guardado.';
+    }
+    this.#renderList(this.el.memoryInfo, info, 'habla');
+    this.#renderList(this.el.memoryHabla, habla, 'info');
+    if (this.el.memoryWarn) {
+      const chars = totalChars();
+      const tooMuch = chars > 2500 || total > 40;
+      this.el.memoryWarn.hidden = !tooMuch;
+      if (tooMuch) {
+        this.el.memoryWarn.textContent = 'Ojo: hay ' + total + ' recuerdos (' + chars + ' letras). Todo esto se le manda a Pancha en cada respuesta, así que gasta más cuota. Borra los que no uses.';
+      }
+    }
+  }
+
+  #renderList(box, items, otherKind) {
+    if (!box) return;
     box.innerHTML = '';
-    if (!notes.length) {
+    if (!items.length) {
       const empty = document.createElement('p');
       empty.className = 'memoryEmpty';
-      empty.textContent = 'Todavía no hay nada guardado.';
+      empty.textContent = 'Nada guardado todavía.';
       box.appendChild(empty);
       return;
     }
-    for (const note of notes.slice().reverse()) {
+    for (const note of items.slice().reverse()) {
       const row = document.createElement('div');
       row.className = 'memoryItem';
       const txt = document.createElement('div');
@@ -762,6 +804,18 @@ export class UI {
       when.className = 'when';
       when.textContent = new Date(note.at || Date.now()).toLocaleString('es-CL', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
       txt.appendChild(when);
+
+      const move = document.createElement('button');
+      move.className = 'move';
+      move.type = 'button';
+      move.title = otherKind === 'habla' ? 'Mover a Cómo habla Denni' : 'Mover a Información';
+      move.setAttribute('aria-label', move.title);
+      move.textContent = '⇄';
+      move.addEventListener('click', () => {
+        moveNote(note.id, otherKind);
+        this.#afterMemoryChange();
+      });
+
       const del = document.createElement('button');
       del.className = 'memoryDel';
       del.type = 'button';
@@ -769,10 +823,11 @@ export class UI {
       del.textContent = '✕';
       del.addEventListener('click', () => {
         removeNote(note.id);
-        this.#renderMemory();
-        this.#refreshPrompt();
+        this.#afterMemoryChange();
       });
+
       row.appendChild(txt);
+      row.appendChild(move);
       row.appendChild(del);
       box.appendChild(row);
     }
@@ -781,18 +836,123 @@ export class UI {
   #addNote() {
     const text = (this.el.memoryInput.value || '').trim();
     if (!text) return;
-    addNote(text, 'nota');
+    const kind = this.el.memoryKind ? this.el.memoryKind.value : 'info';
+    addNote(text, kind);
     this.el.memoryInput.value = '';
-    this.#renderMemory();
-    this.#refreshPrompt();
-    this.#setStatus('Guardado en la carpeta.');
+    this.#afterMemoryChange();
+    this.#setStatus(kind === 'habla' ? 'Guardado en Cómo habla Denni.' : 'Guardado en Información.');
   }
 
   #clearNotes() {
     clearNotes();
-    this.#renderMemory();
-    this.#refreshPrompt();
+    this.#afterMemoryChange();
     this.#setStatus('Borré la carpeta.');
+  }
+
+  #afterMemoryChange() {
+    this.#refreshPrompt();
+    this.#renderMemory();
+  }
+
+  // ---------- modo memorizar y recuerdos ----------
+
+  #toggleMemorize() {
+    this.memorize = !this.memorize;
+    writeFlag('pancha.memorize', this.memorize);
+    this.#updateMemorizeButton();
+    this.#refreshPrompt();
+    if (this.memorize) {
+      this.#setStatus('Memorizando: todo lo que me digas queda en Mi carpeta. Toca de nuevo para parar.');
+      vibrate(25);
+    } else {
+      this.#setStatus('Dejé de memorizar. Lo guardado sigue en Mi carpeta.');
+    }
+  }
+
+  #updateMemorizeButton() {
+    if (!this.el.memorize) return;
+    this.el.memorize.classList.toggle('on', this.memorize);
+    this.el.memorize.setAttribute('aria-pressed', this.memorize ? 'true' : 'false');
+    const lbl = this.el.memorize.querySelector('.lbl');
+    if (lbl) lbl.textContent = this.memorize ? 'Memorizando' : 'Memorizar';
+  }
+
+  #saveMemory(text, kind) {
+    const note = addNote(text, kind);
+    if (note) this.#afterMemoryChange();
+    return note;
+  }
+
+  // Revisa si el mensaje era una orden de guardar u olvidar. Si lo era, la atiende acá
+  // mismo y devuelve true (no gasta cuota). Si no, guarda en modo memorizar y devuelve false.
+  #handleUserText(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return false;
+    const previous = this.lastUserText;
+    this.lastUserText = clean;
+
+    if (FORGET_RE.test(clean)) {
+      const removed = removeLastNote();
+      this.#afterMemoryChange();
+      if (removed) {
+        this.#addTurn('assistant', 'Listo, borré: "' + removed.text.slice(0, 70) + '".');
+        this.#setStatus('Borré el último recuerdo guardado.');
+      } else {
+        this.#addTurn('assistant', 'No tengo nada guardado que borrar.');
+        this.#setStatus('No había nada guardado.');
+      }
+      vibrate(15);
+      return true;
+    }
+
+    const match = clean.match(MEMORIZE_RE);
+    if (match) {
+      const rest = clean
+        .replace(MEMORIZE_RE, '')
+        .replace(/^\s*(de\s+)?(esto|eso|aquello)\b[\s,.:;]*/i, '')
+        .trim();
+      const payload = rest || previous || '';
+      if (!payload) {
+        this.#addTurn('assistant', 'Dime qué quieres que guarde y lo anoto.');
+        this.#setStatus('No me dijiste qué guardar.');
+        return true;
+      }
+      const kind = looksLikeSpeech(payload) ? 'habla' : 'info';
+      this.#saveMemory(payload, kind);
+      this.#addTurn('assistant', kind === 'habla'
+        ? 'Guardado, mi rey. Lo anoté en cómo hablas.'
+        : 'Guardado, mi rey.');
+      this.#setStatus('Guardado en Mi carpeta.');
+      vibrate(20);
+      return true;
+    }
+
+    if (this.memorize) {
+      this.#saveMemory(clean, looksLikeSpeech(clean) ? 'habla' : 'info');
+      this.#setStatus('Guardado en Mi carpeta.');
+    }
+    return false;
+  }
+
+  // La modelo puede pedir guardar u olvidar con marcas al final de su respuesta.
+  #applyMemoryMarkers(text) {
+    let out = String(text || '');
+    let changed = false;
+    out = out.replace(/\[\[\s*RECUERDO\s+HABLA\s*:([\s\S]*?)\]\]/gi, (whole, dato) => {
+      if (this.#saveMemory(dato, 'habla')) changed = true;
+      return '';
+    });
+    out = out.replace(/\[\[\s*RECUERDO\s*:([\s\S]*?)\]\]/gi, (whole, dato) => {
+      if (this.#saveMemory(dato, 'info')) changed = true;
+      return '';
+    });
+    out = out.replace(/\[\[\s*OLVIDA\s*\]\]/gi, () => {
+      if (removeLastNote()) changed = true;
+      return '';
+    });
+    if (changed) this.#afterMemoryChange();
+    out = out.replace(/\n{3,}/g, '\n\n').trim();
+    return { text: out || 'Listo.' };
   }
 
   #openSettings(message = '') {
@@ -896,6 +1056,15 @@ function vibrate(ms) {
   try {
     if (navigator.vibrate) navigator.vibrate(ms);
   } catch (_) { /* sin vibración */ }
+}
+
+const MEMORIZE_RE = /^\s*(?:oye\s+|pancha\s+|ya\s+)?(memoriza|memorízame|memorizame|acuérdate|acuerdate|acordate|guarda|guárdame|guardame|guárdalo|guardalo|guárdala|guardala|anota|anótalo|anotalo|apunta|apúntalo|apuntalo)\b[\s,.:;]*(?:de\s+)?(?:esto|eso|aquello)?[\s,.:;]*/i;
+
+const FORGET_RE = /^\s*(?:oye\s+|pancha\s+|ya\s+)?(olvida|olvídalo|olvidalo|olvídalo|borra|bórralo|borralo|bórrala|borrala|elimina)\b(?=[\s\S]*)(?:[\s\S]*\b(esto|eso|aquello|recuerdo|lo último|lo ultimo)\b|[\s,.:;]*(esto|eso)?[\s,.:;]*$)/i;
+
+// ¿Lo que dijo es sobre cómo habla él? Entonces va a "Cómo habla Denni".
+function looksLikeSpeech(text) {
+  return /\b(se dice|así digo|asi digo|yo digo|digo harto|digo mucho|no digo|hablo así|hablo asi|mi forma de hablar|muletilla|apodo|me dicen|me llaman|chilenismo|palabra|modismo|jerga)\b/i.test(String(text || ''));
 }
 
 function readChoice(name, fallback) {

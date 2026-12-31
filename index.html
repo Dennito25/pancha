@@ -48,6 +48,11 @@
     <button id="textSend" class="sendBtn" type="button">Enviar</button>
   </div>
 
+  <button id="memorizeBtn" class="memoBtn" type="button" aria-pressed="false" aria-label="Modo memorizar">
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 3h10a1 1 0 0 1 1 1v17l-6-4.2L6 21V4a1 1 0 0 1 1-1Z"/></svg>
+    <span class="lbl">Memorizar</span>
+  </button>
+
   <footer class="controls">
     <button id="replayBtn" class="sideBtn" type="button" aria-label="Repetir la respuesta">
       <span class="glyph" aria-hidden="true">↺</span><span class="lbl">Repetir</span>
@@ -126,16 +131,31 @@
     </div>
 
     <div class="tabPanel" data-panel="folder" hidden>
-      <label>Lo que ella guarda en el teléfono</label>
-      <div id="memoryList" class="memoryList"></div>
-      <div class="keyRow memoryRow">
+      <p id="memoryUsing" class="memoryUsing">Pancha todavía no tiene nada guardado.</p>
+
+      <div class="memoHead"><span>Información</span><span id="infoCount" class="memoCount">0</span></div>
+      <p class="memoSub">Datos, nombres, direcciones, cosas que le cuentas.</p>
+      <div id="memoryInfo" class="memoryList"></div>
+
+      <div class="memoHead"><span>Cómo habla Denni</span><span id="hablaCount" class="memoCount">0</span></div>
+      <p class="memoSub">Sus chilenismos, muletillas y apodos. Así le habla ella también.</p>
+      <div id="memoryHabla" class="memoryList"></div>
+
+      <div class="memoryRow">
         <input id="memoryInput" type="text" placeholder="Escribe algo para que lo guarde" autocomplete="off">
+      </div>
+      <div class="memoryRow">
+        <select id="memoryKind" class="miniSelect" aria-label="Tipo de recuerdo">
+          <option value="info">Información</option>
+          <option value="habla">Cómo habla Denni</option>
+        </select>
         <button id="memoryAdd" type="button" class="miniBtn">Agregar</button>
       </div>
+      <p id="memoryWarn" class="memoryWarn" hidden></p>
       <div class="sheetActions">
         <button id="memoryClear" type="button" class="ghostBtn">Borrar todo</button>
       </div>
-      <p class="hint">Todo esto queda solo en el teléfono y lo puedes borrar cuando quieras.</p>
+      <p class="hint">Todo esto queda solo en el teléfono. Se lo paso a Pancha en cada respuesta, así que mientras más largo esté, más cuota gasta.</p>
     </div>
 
     <div class="sheetActions footerActions">
