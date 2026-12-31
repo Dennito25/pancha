@@ -4,7 +4,7 @@
 export const CONFIG = {
   // Nombre de la asistente (aparece en la app). Se puede cambiar cuando quiera.
   assistantName: 'Pancha',
-  appVersion: 'v22',
+  appVersion: 'v23',
 
   // API de Google AI Studio (Gemini).
   apiBase: 'https://generativelanguage.googleapis.com/v1beta',
@@ -41,6 +41,19 @@ export const CONFIG = {
   silenceThreshold: 0.012,
 
   // Manos libres: después de contestar vuelve a escuchar sola.
+  fluid: {
+    silenceSeconds: 3,        // su silencio es la señal: a los 3 segundos se manda sola
+    maxTurnsInARow: 20,       // después de esto se pausa sola
+    pauseBeforeListeningMs: 500,
+    silenceWithoutSpeechMs: 12000
+  },
+
+  // A quién le escribe el botón de emergencia (WhatsApp, con el mensaje listo).
+  emergency: {
+    name: 'Mabel',
+    phone: '56988048535'
+  },
+
   handsFree: {
     enabledByDefault: false,
     silenceToStopMs: 1300,   // cuánto silencio espera para cortar sola

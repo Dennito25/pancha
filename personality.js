@@ -90,7 +90,7 @@ import { modePrompt } from './modes.js';
 
 // Arma el prompt completo: la personalidad (la suya o la original), las reglas que no se
 // tocan al final, lo que Pancha tiene guardado en la carpeta y cómo se guarda.
-export function buildSystemPrompt({ notes = [], info = [], habla = [], memorize = false, mode = 'normal' } = {}) {
+export function buildSystemPrompt({ notes = [], info = [], habla = [], memorize = false, mode = 'normal', fluid = false } = {}) {
   const custom = getCustomPersonality();
   const parts = [custom || DEFAULT_PERSONALITY, '', HARD_RULES];
   const modo = modePrompt(mode);
@@ -116,6 +116,10 @@ export function buildSystemPrompt({ notes = [], info = [], habla = [], memorize 
     '- Si lo que guardas es sobre cómo habla él (una palabra, una muletilla, un apodo, una forma de escribir), usa [[RECUERDO HABLA: ...]].',
     '- Si te pide olvidar o borrar algo guardado, agrega [[OLVIDA]] y no inventes que borraste otra cosa.',
     '- Cuando guardas algo, confírmalo en una frase corta ("guardado, mi rey"). Cuando no guardaste nada, no digas que guardaste.');
+
+  if (fluid) {
+    parts.push('', 'CONVERSACIÓN FLUIDA (activa): no esperes a que él pregunte. Sigue el hilo de lo que acaba de decir, desarrolla un poco más de lo normal (dos o tres frases), y termina con una pregunta corta y concreta que invite a seguir. Propón tú: un tema, una idea, un dato, una talla. Nunca devuelvas la pelota con un "¿y tú?" vacío ni repitas lo que él dijo.');
+  }
 
   if (memorize) {
     parts.push('', 'MODO MEMORIZAR PRENDIDO: todo lo que Denni diga en esta conversación se está guardando en Mi carpeta. No lo anuncies en cada respuesta; solo conversa normal.');

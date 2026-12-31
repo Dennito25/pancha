@@ -41,6 +41,8 @@ export class UI {
     this.voiceMode = readChoice('pancha.voiceMode', 'natural');
     this.memorize = readFlag('pancha.memorize', false);
     this.mode = readChoice('pancha.mode', DEFAULT_MODE);
+    this.fluid = readFlag('pancha.fluid', false);
+    this.silenceSeconds = Number(readChoice('pancha.silenceSeconds', String(config.fluid.silenceSeconds))) || config.fluid.silenceSeconds;
     this.lastUserText = '';
     this.voiceCache = new Map();
     this.audioStore = new Map();
@@ -91,6 +93,9 @@ export class UI {
       modeBadge: byId('modeBadge'),
       appVersion: byId('appVersion'),
       updateBtn: byId('updateBtn'),
+      sos: byId('sosBtn'),
+      fluidToggle: byId('fluidToggle'),
+      silenceSelect: byId('silenceSelect'),
       clearSheet: byId('clearSheet'),
       clearChatOnly: byId('clearChatOnly'),
       clearAll: byId('clearAll'),
@@ -145,6 +150,19 @@ export class UI {
 
   #wire() {
     this.el.mic.addEventListener('click', () => this.#onMic());
+    if (this.el.sos) this.el.sos.addEventListener('click', () => this.#emergency());
+    if (this.el.fluidToggle) {
+      this.el.fluidToggle.checked = this.fluid;
+      this.el.fluidToggle.addEventListener('change', () => this.#setFluid(this.el.fluidToggle.checked));
+    }
+    if (this.el.silenceSelect) {
+      this.el.silenceSelect.value = String(this.silenceSeconds);
+      this.el.silenceSelect.addEventListener('change', () => {
+        this.silenceSeconds = Number(this.el.silenceSelect.value) || 3;
+        writeChoice('pancha.silenceSeconds', String(this.silenceSeconds));
+        this.#setStatus('Listo, te contesto después de ' + this.silenceSeconds + ' segundos de silencio.');
+      });
+    }
     if (this.el.modeBtnMain) this.el.modeBtnMain.addEventListener('click', () => this.#toggleModeSheet(true));
     if (this.el.modeSheetClose) this.el.modeSheetClose.addEventListener('click', () => this.#toggleModeSheet(false));
     if (this.el.modeSheet) this.el.modeSheet.addEventListener('click', (event) => { if (event.target === this.el.modeSheet) this.#toggleModeSheet(false); });
@@ -277,6 +295,13 @@ export class UI {
     if (this.busy || this.recorder.isRecording) return;
     this.#clearListenTimer();
 
+    // En conversación fluida manda el silencio de él (3, 4 o 5 segundos), así que se
+    // graba y se corta solo, sin depender de cuándo corta el reconocimiento del teléfono.
+    if (this.fluid) {
+      await this.#startRecorder();
+      return;
+    }
+
     // Primero el reconocimiento de voz del teléfono: no gasta cuota de la API.
     if (speechSupported() && this.speechBroken < 2) {
       try {
@@ -342,13 +367,22 @@ export class UI {
 
   async #startRecorder() {
     try {
-      this.recorder.autoStop = this.handsFree ? this.config.handsFree : null;
+      const auto = this.fluid
+        ? {
+          silenceToStopMs: this.silenceSeconds * 1000,
+          minSpeechMs: 400,
+          silenceWithoutSpeechMs: this.config.fluid.silenceWithoutSpeechMs
+        }
+        : (this.handsFree ? this.config.handsFree : null);
+      this.recorder.autoStop = auto;
       this.recorder.onAutoStop = () => { this.#stopAndAnswer(); };
       await this.recorder.start();
       this.#setState('listening');
-      this.#setStatus(this.handsFree
-        ? 'Te escucho… habla no más, yo corto sola.'
-        : 'Te escucho… toca el micrófono cuando termines.');
+      this.#setStatus(this.fluid
+        ? 'Te escucho… habla no más; cuando te calles ' + this.silenceSeconds + ' segundos, te contesto.'
+        : this.handsFree
+          ? 'Te escucho… habla no más, yo corto sola.'
+          : 'Te escucho… toca el micrófono cuando termines.');
       vibrate(35);
     } catch (error) {
       const denied = error && (error.name === 'NotAllowedError' || error.name === 'SecurityError');
@@ -763,9 +797,11 @@ export class UI {
   }
 
   #maybeListenAgain() {
-    if (!this.handsFree || this.busy || this.errorLock) return;
+    if (!this.handsFree && !this.fluid) return;
+    if (this.busy || this.errorLock) return;
     if (document.visibilityState === 'hidden') return;
-    if (this.streak >= this.config.handsFree.maxTurnsInARow) {
+    const tope = this.fluid ? this.config.fluid.maxTurnsInARow : this.config.handsFree.maxTurnsInARow;
+    if (this.streak >= tope) {
       this.streak = 0;
       this.#setStatus('Corté el manos libres un rato. Toca el micrófono cuando quieras seguir.');
       return;
@@ -774,7 +810,7 @@ export class UI {
     this.listenTimer = setTimeout(() => {
       this.streak += 1;
       this.#startListening();
-    }, this.config.handsFree.pauseBeforeListeningMs);
+    }, this.fluid ? this.config.fluid.pauseBeforeListeningMs : this.config.handsFree.pauseBeforeListeningMs);
   }
 
   #clearListenTimer() {
@@ -978,7 +1014,8 @@ export class UI {
         info: listForMode(this.mode, 'info'),
         habla: listForMode(this.mode, 'habla'),
         memorize: this.memorize,
-        mode: this.mode
+        mode: this.mode,
+        fluid: this.fluid
       }));
     } catch (error) {
       console.error('Personalidad:', error);
@@ -1271,6 +1308,51 @@ export class UI {
   }
 
   // ---------- modo memorizar y recuerdos ----------
+
+  #setFluid(on) {
+    this.fluid = !!on;
+    writeFlag('pancha.fluid', this.fluid);
+    if (this.el.fluidToggle) this.el.fluidToggle.checked = this.fluid;
+    this.#refreshPrompt();
+    if (this.fluid) {
+      this.#setStatus('Conversación fluida: habla no más. Cuando te calles ' + this.silenceSeconds + ' segundos, te contesto sola.');
+      this.#startListening();
+    } else {
+      this.#clearListenTimer();
+      if (this.recorder.isRecording) this.recorder.cancel();
+      if (this.listener && this.listener.isListening) this.listener.stop();
+      this.#setState('idle');
+      this.#setStatus('Conversación fluida apagada.');
+    }
+    this.#renderButtons();
+  }
+
+  // ---------- botón de emergencia ----------
+
+  async #emergency() {
+    const { name, phone } = this.config.emergency;
+    this.#setStatus('Buscando tu ubicación para el mensaje…');
+    let link = '';
+    try {
+      const pos = await new Promise((resolve, reject) => {
+        if (!navigator.geolocation) return reject(new Error('sin gps'));
+        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 6000, maximumAge: 60000, enableHighAccuracy: true });
+      });
+      link = 'https://maps.google.com/?q=' + pos.coords.latitude.toFixed(5) + ',' + pos.coords.longitude.toFixed(5);
+    } catch (_) {
+      link = '';
+    }
+    const texto = link
+      ? 'Hola ' + name + ', soy Denni. Estoy bien, no te asustes. Si te llega este mensaje y no te contesto, estoy por aquí: ' + link + '. Te llamo al rato.'
+      : 'Hola ' + name + ', soy Denni. Estoy bien, no te asustes. No pude sacar mi ubicación, pero si no te contesto, llámame.';
+    const url = 'https://wa.me/' + phone + '?text=' + encodeURIComponent(texto);
+    try {
+      window.open(url, '_blank', 'noopener');
+    } catch (_) {
+      location.href = url;
+    }
+    this.#setStatus('Abrí WhatsApp con el mensaje y tu ubicación. Solo tienes que apretar enviar.');
+  }
 
   #toggleMemorize() {
     this.memorize = !this.memorize;

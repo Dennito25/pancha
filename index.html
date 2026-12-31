@@ -24,6 +24,7 @@
       <span id="modeBadge" class="modeBadge" hidden></span>
     </div>
     <div class="topActions">
+      <button id="sosBtn" class="iconBtn sosBtn" type="button" aria-label="Avisarle a Mabel con mi ubicación" title="Avisar a Mabel">SOS</button>
       <button id="keyboardBtn" class="iconBtn" type="button" aria-label="Escribir en vez de hablar" title="Escribir">⌨</button>
       <button id="handsBtn" class="iconBtn handsBtn" type="button" aria-pressed="false" aria-label="Modo manos libres" title="Manos libres">🎧</button>
       <button id="themeBtn" class="iconBtn" type="button" aria-label="Cambiar entre modo día y modo noche">◐</button>
@@ -119,6 +120,20 @@
       </label>
       <p class="hint">Apagado, nunca busca y no gasta cuota de búsqueda. Prendido, busca solo cuando él dice "búscame", "averigua", "cuánto sale", "el teléfono de" y parecidos.</p>
 
+      <label class="switchRow" for="fluidToggle">
+        <span>Conversación fluida</span>
+        <input id="fluidToggle" type="checkbox">
+      </label>
+      <p class="hint">Ella te escucha sola: hablas, te callas y a los segundos te contesta, sin apretar nada. Gasta más batería y más datos que el modo normal, y se apaga sola si no hablas por un rato.</p>
+      <div class="keyRow">
+        <label for="silenceSelect" style="margin:0;align-self:center">Silencio para contestar</label>
+        <select id="silenceSelect" class="miniSelect">
+          <option value="3">3 segundos</option>
+          <option value="4">4 segundos</option>
+          <option value="5">5 segundos</option>
+        </select>
+      </div>
+
       <div class="voicePicker">
         <p class="voiceTitle">Voz</p>
         <div class="segmented">
@@ -194,7 +209,7 @@
     <div class="sheetActions footerActions">
       <button id="closeSettings" type="button" class="primaryBtn">Listo</button>
     </div>
-    <p class="hint small">Asistente: <strong id="nameInSettings">Pancha</strong> · voz Sulafat · versión <strong id="appVersion">v22</strong></p>
+    <p class="hint small">Asistente: <strong id="nameInSettings">Pancha</strong> · voz Sulafat · versión <strong id="appVersion">v23</strong></p>
   </div>
 </section>
 
