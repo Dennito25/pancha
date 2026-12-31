@@ -696,7 +696,7 @@ export class UI {
       result.text = cleanText || result.text;
       this.conversation.interactionId = result.interactionId || this.conversation.interactionId;
       this.conversation.save();
-      const extra = { links: result.links || [], searched: !!result.searched, degraded: !!result.degraded, searchSkipped: !!result.searchSkipped };
+      const extra = { links: result.links || [], searched: !!result.searched, degraded: !!result.degraded, searchSkipped: !!result.searchSkipped, searchReason: result.searchReason || '' };
       this.conversation.add('assistant', result.text, extra);
       const turnEl = this.#addTurn('assistant', result.text, extra);
       const turnId = (turnEl && turnEl.dataset && turnEl.dataset.turnId) || '';
@@ -935,7 +935,7 @@ export class UI {
     if (restored && this.conversation.turns.length) {
       if (this.el.empty && this.el.empty.parentNode) this.el.empty.remove();
       for (const turn of this.conversation.turns) {
-        if (turn.role === 'assistant') this.#addTurn('assistant', turn.text, { links: turn.links || [], searched: !!turn.searched, degraded: !!turn.degraded, searchSkipped: !!turn.searchSkipped, at: turn.at }, false);
+        if (turn.role === 'assistant') this.#addTurn('assistant', turn.text, { links: turn.links || [], searched: !!turn.searched, degraded: !!turn.degraded, searchSkipped: !!turn.searchSkipped, searchReason: turn.searchReason || '', at: turn.at }, false);
         else if (turn.role === 'voice') this.#addTurn('voice', turn.text, {}, false);
         else this.#addTurn('user', turn.text, {}, false);
       }
@@ -981,7 +981,14 @@ export class UI {
       if (extra && extra.searchSkipped) {
         const noSearch = document.createElement('span');
         noSearch.className = 'searchNote';
-        noSearch.textContent = 'No pude buscar ahora';
+        const razon = extra.searchReason;
+        if (razon === 'perm' || razon === 'model') {
+          noSearch.textContent = 'Sin búsqueda: la clave gratis no incluye búsqueda en Google';
+        } else if (razon === 'quota-day') {
+          noSearch.textContent = 'Sin búsqueda: se acabó la cuota de búsqueda de hoy';
+        } else {
+          noSearch.textContent = 'No pude buscar ahora';
+        }
         div.appendChild(noSearch);
       }
       if (extra && extra.degraded) {
@@ -1015,8 +1022,10 @@ export class UI {
     console.error('Error:', error);
     this.errorLock = true;
     const message = friendlyError(error);
+    // El aviso va una sola vez, en la conversación. Antes se repetía abajo en la
+    // línea de estado y se veía doble.
     this.#addTurn('error', message);
-    this.#setStatus(message, true);
+    this.#setStatus(this.handsFree ? 'Te escucho…' : 'Toca el micrófono y habla.');
     this.#setState('idle');
   }
 

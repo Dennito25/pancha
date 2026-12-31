@@ -140,8 +140,10 @@ export class GeminiClient {
         lastError = error;
         if (error && (error.code === 'ABORTED' || error.name === 'AbortError')) throw error;
 
-        // Si la búsqueda chocó con la cuota, se contesta con lo que sabe y sin link.
-        if (search && !searchTriedWithout && /quota/.test(classify(error))) {
+        // Si la búsqueda falló (cuota, permiso o modelo sin búsqueda en el plan
+        // gratis), se contesta con lo que sabe y sin link, en vez de dejarlo sin respuesta.
+        const tipoError = classify(error);
+        if (search && !searchTriedWithout && tipoError !== 'network' && tipoError !== 'timeout') {
           searchTriedWithout = true;
           try {
             const noSearchBody = Object.assign({}, body);
@@ -151,6 +153,9 @@ export class GeminiClient {
             if (reply) {
               const result = this.#result(reply, json, model, true);
               result.searchSkipped = true;
+              // Se guarda por qué no se pudo buscar, para decirlo con la verdad:
+              // con la clave gratis la búsqueda en Google no está disponible.
+              result.searchReason = tipoError;
               return result;
             }
           } catch (second) {
