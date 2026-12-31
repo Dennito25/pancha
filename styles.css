@@ -83,6 +83,13 @@ html, body {
   cursor: pointer;
 }
 .iconBtn:active { transform: scale(0.96); }
+.iconBtn[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+  box-shadow: 0 0 0 4px rgba(46, 230, 182, 0.18);
+}
+.handsBtn { font-size: 1.05rem; }
 
 /* ---- conversación ---- */
 .log {
@@ -114,6 +121,54 @@ html, body {
 .turn.voice { align-self: flex-end; background: var(--bg-soft); color: var(--text-soft); font-size: 0.95rem; }
 .turn.error { align-self: stretch; background: var(--bg-soft); color: var(--danger); font-size: 0.98rem; }
 .turn .who { display: block; font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.65; margin-bottom: 4px; }
+
+/* ---- aviso de búsqueda ---- */
+.searchNote {
+  display: inline-block;
+  margin-top: 10px;
+  margin-right: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg-soft);
+  color: var(--text-soft);
+  font-size: 0.75rem;
+  letter-spacing: 0.02em;
+}
+
+/* ---- links de las fuentes ---- */
+.links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.linkChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 9px 13px;
+  border-radius: 14px;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 0.9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.linkChip:active { transform: scale(0.98); }
+.linkChip .arrow { color: var(--accent); font-weight: 700; }
+.turn.assistant .links { margin-top: 12px; }
+
+/* ---- acciones de la respuesta ---- */
+.replyActions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; padding: 0 4px; }
+.replyActions[hidden] { display: none; }
+.miniAction {
+  padding: 9px 15px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text-soft);
+  font-size: 0.86rem;
+}
+.miniAction:active { transform: scale(0.97); }
 
 /* ---- estado ---- */
 .status {

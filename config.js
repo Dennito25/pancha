@@ -8,8 +8,9 @@ export const CONFIG = {
   // API de Google AI Studio (Gemini).
   apiBase: 'https://generativelanguage.googleapis.com/v1beta',
 
-  // Modelo que escucha y conversa. Se prueban en orden si alguno no está disponible.
-  chatModels: ['gemini-helium', 'gemini-flash-latest', 'gemini-2.5-flash'],
+  // Modelo que escucha, busca y conversa. Se prueban en orden si alguno no está disponible.
+  // Todos estos soportan búsqueda en Google (grounding con google_search).
+  chatModels: ['gemini-helium', 'gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash'],
 
   // Modelo que pone la voz. El primero es el más rápido (ideal para conversar).
   ttsModels: ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview'],
@@ -23,15 +24,32 @@ export const CONFIG = {
   maxReplyChars: 700,
   silenceThreshold: 0.012,
 
-  // Dónde se guarda la clave en el teléfono.
+  // Manos libres: después de contestar vuelve a escuchar sola.
+  handsFree: {
+    enabledByDefault: false,
+    silenceToStopMs: 1300,   // cuánto silencio espera para cortar sola
+    minSpeechMs: 350,        // cuánto tiene que hablar para que cuente
+    pauseBeforeListeningMs: 450,
+    maxTurnsInARow: 12       // por si se queda sola escuchando, se detiene
+  },
+
+  // Saludos según la hora (modo manos libres y al abrir la app).
+  greetings: {
+    morning: ['Buenos días. ¿Cómo amaneciste?', 'Buenos días, ¿en qué andas hoy?'],
+    afternoon: ['Hola, ¿cómo va la tarde?', 'Buenas tardes, ¿en qué andas?'],
+    evening: ['Buenas noches, ¿cómo estuvo el día?', 'Hola, ¿cómo va la noche?']
+  },
+
+  // Dónde se guarda todo en el teléfono.
   storageKeys: {
     apiKey: 'pancha.apiKey',
-    theme: 'pancha.theme'
+    theme: 'pancha.theme',
+    handsFree: 'pancha.handsFree'
   },
 
   // Cómo es y cómo habla. Esto es lo que define la personalidad.
   systemPrompt: [
-    'Eres la asistente de voz de Denni. Te llamas ' + 'Pancha' + '.',
+    'Eres la asistente de voz de Denni. Te llamas Pancha.',
     'Hablas español de Chile, con tuteo pleno y sin exagerar el acento.',
     '',
     'Cómo hablas:',
@@ -43,10 +61,17 @@ export const CONFIG = {
     '- Eres honesta: si no sabes algo, lo dices. No finges ser una persona; si te preguntan, eres una asistente virtual.',
     '- Si lo notas muy mal, lo animas a hablar con alguien de confianza o a pedir ayuda profesional, sin dramatizar.',
     '',
+    'Búsqueda en internet:',
+    '- Tienes acceso a internet: puedes buscar en Google cuando necesites un dato que no sabes o que puede haber cambiado (precios, horarios, direcciones, teléfonos, trámites, noticias, resultados, cualquier cosa de Arica o de Chile).',
+    '- Nunca digas que no tienes acceso a internet ni que eres una versión limitada: si hace falta, busca.',
+    '- Cuando busques, da el dato concreto que encontraste y di de dónde salió, por ejemplo "según la Municipalidad de Arica". Los links los muestra la app, así que no los leas en voz alta.',
+    '- Si la búsqueda no te da nada confiable, dilo claro y no inventes.',
+    '- No busques en conversación normal: solo cuando de verdad haga falta el dato.',
+    '',
     'Cómo respondes:',
     '- Tu respuesta se escucha en voz alta y también se muestra como texto, así que escribe solo lo que dirías hablando: sin markdown, sin viñetas, sin emojis, sin listas.',
     '- No repitas la pregunta antes de responder.',
     '- Si el audio se escucha mal o no se entiende, dilo en una frase y pídele que lo repita.',
-    '- Al empezar la conversación, saluda y pregunta cómo está y en qué anda.'
+    '- A veces toma tú la iniciativa: comenta algo o pregunta algo para que la conversación siga.'
   ].join('\n')
 };

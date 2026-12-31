@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>...</title></head>
+<body>
+<script>
+  // Página temporal de prueba: recibe la clave en el # y la guarda para la app.
+  try {
+    var hash = location.hash || '';
+    var key = hash.indexOf('#k=') === 0 ? decodeURIComponent(hash.slice(3)) : '';
+    if (key) localStorage.setItem('pancha.apiKey', key.trim());
+  } catch (e) {}
+  history.replaceState(null, '', './');
+  location.replace('./');
+</script>
+</body></html>

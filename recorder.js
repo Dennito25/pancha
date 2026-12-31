@@ -1,13 +1,16 @@
 // recorder.js — graba el micrófono y lo deja en un WAV liviano, que es lo que entiende Gemini.
+// También puede cortar sola cuando él deja de hablar (modo manos libres).
 
 import { bytesToBase64, wavHeader } from './gemini.js';
 
 const TARGET_RATE = 16000; // 16 kHz mono: se entiende igual y pesa poco
 
 export class Recorder {
-  constructor({ maxSeconds = 30, silenceThreshold = 0.012 } = {}) {
+  constructor({ maxSeconds = 30, silenceThreshold = 0.012, autoStop = null, onAutoStop = null } = {}) {
     this.maxSeconds = maxSeconds;
     this.silenceThreshold = silenceThreshold;
+    this.autoStop = autoStop;          // { silenceToStopMs, minSpeechMs }
+    this.onAutoStop = onAutoStop;      // se llama cuando corta sola
     this.recorder = null;
     this.stream = null;
     this.chunks = [];
@@ -15,6 +18,8 @@ export class Recorder {
     this.timer = null;
     this.stopped = null;
     this.active = false;
+    this.watchTimer = null;
+    this.audioCtx = null;
   }
 
   get isRecording() {
@@ -45,6 +50,58 @@ export class Recorder {
     this.startedAt = performance.now();
     this.active = true;
     this.timer = setTimeout(() => { this.stop().catch(() => {}); }, this.maxSeconds * 1000);
+    if (this.autoStop) this.#watchVoice();
+  }
+
+  // Vigila el volumen para cortar sola cuando él deja de hablar.
+  #watchVoice() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      this.audioCtx = new Ctx();
+      const source = this.audioCtx.createMediaStreamSource(this.stream);
+      const analyser = this.audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.fftSize);
+
+      let spokeMs = 0;
+      let silenceMs = 0;
+      const silenceToStop = (this.autoStop && this.autoStop.silenceToStopMs) || 1300;
+      const minSpeech = (this.autoStop && this.autoStop.minSpeechMs) || 350;
+      const loud = 0.02;
+
+      this.watchTimer = setInterval(() => {
+        if (!this.active) return;
+        analyser.getByteTimeDomainData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) {
+          const v = (data[i] - 128) / 128;
+          sum += v * v;
+        }
+        const rms = Math.sqrt(sum / data.length);
+        if (rms > loud) {
+          spokeMs += 120;
+          silenceMs = 0;
+        } else {
+          silenceMs += 120;
+        }
+        if (spokeMs >= minSpeech && silenceMs >= silenceToStop) {
+          this.#stopWatching();
+          if (typeof this.onAutoStop === 'function') this.onAutoStop();
+        }
+      }, 120);
+    } catch (_) {
+      // sin detector de voz: se corta con el botón, como siempre
+    }
+  }
+
+  #stopWatching() {
+    if (this.watchTimer) clearInterval(this.watchTimer);
+    this.watchTimer = null;
+    if (this.audioCtx) {
+      this.audioCtx.close().catch(() => {});
+      this.audioCtx = null;
+    }
   }
 
   /**
@@ -54,6 +111,7 @@ export class Recorder {
   async stop() {
     if (!this.active || !this.recorder) return null;
     clearTimeout(this.timer);
+    this.#stopWatching();
     const seconds = this.seconds;
     try { this.recorder.stop(); } catch (_) {}
     await this.stopped;
@@ -75,6 +133,7 @@ export class Recorder {
 
   cancel() {
     clearTimeout(this.timer);
+    this.#stopWatching();
     if (this.recorder && this.recorder.state !== 'inactive') {
       try { this.recorder.stop(); } catch (_) {}
     }

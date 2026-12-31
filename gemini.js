@@ -1,6 +1,8 @@
 // gemini.js — el motor que habla con la API de Gemini.
 // Dos cosas: entender lo que él dice (audio o texto) y generar la voz de la respuesta.
 
+import { buildTools, extractLinks, didSearch } from './search.js';
+
 export class ApiError extends Error {
   constructor(message, { status = 0, code = '', raw = '' } = {}) {
     super(message);
@@ -29,12 +31,12 @@ export class GeminiClient {
    * Le manda lo que él dijo (audio en base64 o texto) y devuelve la respuesta escrita.
    * @returns {Promise<{text: string, interactionId: string|null, model: string}>}
    */
-  async ask({ audioBase64 = '', text = '', previousInteractionId = null, signal = null } = {}) {
+  async ask({ audioBase64 = '', text = '', hint = '', previousInteractionId = null, search = true, signal = null } = {}) {
     if (!this.apiKey) throw new ApiError('Falta la clave de Google AI Studio.', { code: 'NO_KEY' });
 
     const input = [];
     if (audioBase64) {
-      input.push({ type: 'text', text: 'Escucha el audio y respóndeme como en una conversación.' });
+      input.push({ type: 'text', text: hint || 'Escucha el audio y respóndeme como en una conversación.' });
       input.push({ type: 'audio', data: audioBase64, mime_type: 'audio/wav' });
     } else {
       input.push({ type: 'text', text: text });
@@ -48,13 +50,20 @@ export class GeminiClient {
         system_instruction: this.config.systemPrompt,
         generation_config: { max_output_tokens: 800, thinking_level: 'low' }
       };
+      if (search) body.tools = buildTools();
       if (previousInteractionId) body.previous_interaction_id = previousInteractionId;
 
       try {
         const json = await this.#post('/interactions', body, signal);
         const reply = extractText(json);
         if (!reply) throw new ApiError('La respuesta vino vacía.', { code: 'EMPTY' });
-        return { text: trimReply(reply, this.config.maxReplyChars), interactionId: json.id || null, model: model };
+        return {
+          text: trimReply(reply, this.config.maxReplyChars),
+          interactionId: json.id || null,
+          model: model,
+          links: extractLinks(json),
+          searched: didSearch(json)
+        };
       } catch (error) {
         lastError = error;
         if (isModelProblem(error)) break;
@@ -65,7 +74,13 @@ export class GeminiClient {
             delete body.previous_interaction_id;
             const json = await this.#post('/interactions', body, signal);
             const reply = extractText(json);
-            if (reply) return { text: trimReply(reply, this.config.maxReplyChars), interactionId: json.id || null, model: model };
+            if (reply) return {
+              text: trimReply(reply, this.config.maxReplyChars),
+              interactionId: json.id || null,
+              model: model,
+              links: extractLinks(json),
+              searched: didSearch(json)
+            };
           } catch (second) {
             lastError = second;
             if (!isModelProblem(second)) break;
@@ -216,7 +231,7 @@ export class GeminiClient {
           generationConfig: { maxOutputTokens: 800 }
         }, signal);
         const text = extractTextLegacy(json);
-        if (text) return { text: trimReply(text, this.config.maxReplyChars), interactionId: null, model: model + ' (clásico)' };
+        if (text) return { text: trimReply(text, this.config.maxReplyChars), interactionId: null, model: model + ' (clásico)', links: extractLinksLegacy(json), searched: false };
       } catch (_) { /* sigue con el otro */ }
     }
     return null;
@@ -302,6 +317,22 @@ function audioBlockToBlob(block) {
     return new Blob([wavHeader(bytes.length, rate, channels, 16), bytes], { type: 'audio/wav' });
   }
   return new Blob([bytes], { type: mime });
+}
+
+function extractLinksLegacy(json) {
+  const links = [];
+  const seen = new Set();
+  for (const cand of (json && json.candidates) || []) {
+    const meta = cand && cand.groundingMetadata;
+    for (const chunk of (meta && meta.groundingChunks) || []) {
+      const web = chunk && chunk.web;
+      if (web && web.uri && !seen.has(web.uri)) {
+        seen.add(web.uri);
+        links.push({ url: web.uri, title: web.title || '' });
+      }
+    }
+  }
+  return links.slice(0, 4);
 }
 
 function extractTextLegacy(json) {

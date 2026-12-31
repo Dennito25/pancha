@@ -1,4 +1,7 @@
-// conversation.js — la conversación de ahora. Etapa 1: vive mientras la app está abierta.
+// conversation.js — la conversación. Se guarda en el teléfono para seguir donde quedó.
+
+const STORAGE = 'pancha.turns';
+const MAX_TURNS = 40;
 
 export class Conversation {
   constructor() {
@@ -6,9 +9,11 @@ export class Conversation {
     this.interactionId = null;
   }
 
-  add(role, text) {
-    const turn = { role: role, text: text, at: Date.now() };
+  add(role, text, extra = {}) {
+    const turn = Object.assign({ role: role, text: text, at: Date.now() }, extra);
     this.turns.push(turn);
+    if (this.turns.length > MAX_TURNS) this.turns = this.turns.slice(-MAX_TURNS);
+    this.save();
     return turn;
   }
 
@@ -23,8 +28,29 @@ export class Conversation {
     return null;
   }
 
+  save() {
+    try {
+      localStorage.setItem(STORAGE, JSON.stringify({ turns: this.turns, interactionId: this.interactionId }));
+    } catch (_) { /* sin espacio o sin permiso: la app sigue igual */ }
+  }
+
+  load() {
+    try {
+      const raw = localStorage.getItem(STORAGE);
+      if (!raw) return false;
+      const data = JSON.parse(raw);
+      if (!data || !Array.isArray(data.turns)) return false;
+      this.turns = data.turns.filter((t) => t && typeof t.text === 'string').slice(-MAX_TURNS);
+      this.interactionId = data.interactionId || null;
+      return this.turns.length > 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
   clear() {
     this.turns = [];
     this.interactionId = null;
+    try { localStorage.removeItem(STORAGE); } catch (_) {}
   }
 }

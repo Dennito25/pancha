@@ -1,23 +1,31 @@
-// ui.js — la pantalla: botones, estados y conversación.
+// ui.js — la pantalla: botones, estados, conversación, manos libres y búsqueda.
 
 import { GeminiClient } from './gemini.js';
 import { Recorder } from './recorder.js';
 import { Player } from './player.js';
 import { Conversation } from './conversation.js';
-import { getApiKey, saveApiKey, clearApiKey, getTheme, setTheme, applyTheme } from './settings.js';
+import { stripLinks } from './search.js';
+import { getApiKey, saveApiKey, getTheme, setTheme, applyTheme } from './settings.js';
+
+const HANDS_FREE_KEY = 'pancha.handsFree';
 
 export class UI {
   constructor(config) {
     this.config = config;
     this.gemini = new GeminiClient(config);
+    this.conversation = new Conversation();
+    this.player = new Player({ onState: (state) => this.#onPlayerState(state) });
     this.recorder = new Recorder({
       maxSeconds: config.maxRecordingSeconds,
       silenceThreshold: config.silenceThreshold
     });
-    this.player = new Player({ onState: (state) => this.#onPlayerState(state) });
-    this.conversation = new Conversation();
     this.state = 'idle';
     this.busy = false;
+    this.handsFree = false;
+    this.lastAudio = '';
+    this.streak = 0;
+    this.errorLock = false;
+    this.listenTimer = null;
     this.el = {};
   }
 
@@ -34,6 +42,7 @@ export class UI {
       mic: byId('micBtn'),
       replay: byId('replayBtn'),
       pause: byId('pauseBtn'),
+      hands: byId('handsBtn'),
       typeBtn: byId('typeBtn'),
       textRow: byId('textRow'),
       textInput: byId('textInput'),
@@ -47,7 +56,10 @@ export class UI {
       keyTest: byId('keyTest'),
       keyMsg: byId('keyMsg'),
       clearChat: byId('clearChat'),
-      closeSettings: byId('closeSettings')
+      closeSettings: byId('closeSettings'),
+      actions: byId('replyActions'),
+      shorter: byId('shorterBtn'),
+      repeatAsk: byId('repeatAskBtn')
     };
 
     const name = this.config.assistantName;
@@ -56,22 +68,26 @@ export class UI {
     this.el.nameInSettings.textContent = name;
     document.title = name;
 
-    applyTheme(getTheme() || '');
+    applyTheme(getTheme() || themeForHour());
+    this.#wire();
+    this.#setHandsFree(readFlag(HANDS_FREE_KEY, this.config.handsFree.enabledByDefault), true);
 
     const key = getApiKey();
     if (key) this.gemini.setApiKey(key);
 
-    this.#wire();
-    this.#renderButtons();
+    this.#restore();
+
     if (!key) {
       this.#openSettings('Hola. Para partir, pega aquí tu clave de Google AI Studio.');
     }
+    this.#renderButtons();
   }
 
   #wire() {
     this.el.mic.addEventListener('click', () => this.#onMic());
     this.el.replay.addEventListener('click', () => this.player.replay());
     this.el.pause.addEventListener('click', () => this.player.toggle());
+    this.el.hands.addEventListener('click', () => this.#setHandsFree(!this.handsFree));
     this.el.settingsBtn.addEventListener('click', () => this.#openSettings());
     this.el.closeSettings.addEventListener('click', () => this.#closeSettings());
     this.el.themeBtn.addEventListener('click', () => {
@@ -90,13 +106,18 @@ export class UI {
     });
     this.el.clearChat.addEventListener('click', () => {
       this.conversation.clear();
+      this.lastAudio = '';
       this.el.log.innerHTML = '';
-      this.el.log.appendChild(this.el.empty);
       this.el.empty.hidden = false;
+      this.el.log.appendChild(this.el.empty);
       this.player.stop();
+      this.#updateActions();
       this.#setStatus('Toca el micrófono y habla.');
       this.#renderButtons();
     });
+
+    this.el.shorter.addEventListener('click', () => this.#askShorter());
+    this.el.repeatAsk.addEventListener('click', () => this.#askAgain());
 
     this.el.typeBtn.addEventListener('click', () => {
       const hidden = this.el.textRow.hidden;
@@ -110,10 +131,13 @@ export class UI {
     });
 
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && this.recorder.isRecording) {
-        this.recorder.cancel();
-        this.#setState('idle');
-        this.#setStatus('Corté la grabación porque saliste de la app.');
+      if (document.hidden) {
+        this.#clearListenTimer();
+        if (this.recorder.isRecording) {
+          this.recorder.cancel();
+          this.#setState('idle');
+          this.#setStatus('Corté la grabación porque saliste de la app.');
+        }
       }
     });
   }
@@ -122,6 +146,8 @@ export class UI {
 
   async #onMic() {
     if (this.busy) return;
+    this.errorLock = false;
+    this.streak = 0;
     if (!getApiKey()) {
       this.#openSettings('Antes de hablar necesito la clave. Pégala aquí y guarda.');
       return;
@@ -132,28 +158,39 @@ export class UI {
       await this.#stopAndAnswer();
       return;
     }
+    this.#clearListenTimer();
     if (this.player.isPlaying) this.player.stop();
-    await this.#startRecording();
+    await this.#startListening();
   }
 
-  async #startRecording() {
+  async #startListening() {
+    if (this.busy || this.recorder.isRecording) return;
     try {
+      this.recorder.autoStop = this.handsFree ? this.config.handsFree : null;
+      this.recorder.onAutoStop = () => { this.#stopAndAnswer(); };
       await this.recorder.start();
       this.#setState('listening');
-      this.#setStatus('Te escucho… toca el micrófono cuando termines.');
+      this.#setStatus(this.handsFree
+        ? 'Te escucho… habla no más, yo corto sola.'
+        : 'Te escucho… toca el micrófono cuando termines.');
+      vibrate(35);
     } catch (error) {
       const denied = error && (error.name === 'NotAllowedError' || error.name === 'SecurityError');
       this.#setStatus(denied
         ? 'Me falta permiso para el micrófono. Ábrelo en el candado de la barra de arriba y dale Permitir.'
         : 'No pude abrir el micrófono. Prueba de nuevo.', true);
       this.#setState('idle');
+      this.#setHandsFree(false);
     }
   }
 
   async #stopAndAnswer() {
+    if (this.busy) return;
     this.busy = true;
+    vibrate(15);
     this.#setState('thinking');
     this.#setStatus('Un segundo…');
+
     let audio = null;
     try {
       audio = await this.recorder.stop();
@@ -174,6 +211,7 @@ export class UI {
       return;
     }
 
+    this.lastAudio = audio.base64;
     this.#addTurn('voice', 'Voz · ' + Math.round(audio.seconds) + ' s');
     await this.#ask({ audioBase64: audio.base64 });
   }
@@ -186,6 +224,7 @@ export class UI {
       return;
     }
     this.el.textInput.value = '';
+    this.lastAudio = '';
     this.#addTurn('user', text);
     this.#setState('thinking');
     this.#setStatus('Un segundo…');
@@ -196,15 +235,20 @@ export class UI {
   // ---------- conversación ----------
 
   async #ask(payload) {
+    let ok = false;
     try {
       const result = await this.gemini.ask({
         audioBase64: payload.audioBase64 || '',
         text: payload.text || '',
+        hint: payload.hint || '',
+        search: payload.search !== false,
         previousInteractionId: this.conversation.interactionId
       });
       this.conversation.interactionId = result.interactionId || this.conversation.interactionId;
-      this.conversation.add('assistant', result.text);
-      this.#addTurn('assistant', result.text);
+      this.conversation.save();
+      this.conversation.add('assistant', result.text, { links: result.links || [], searched: !!result.searched });
+      this.#addTurn('assistant', result.text, { links: result.links || [], searched: !!result.searched });
+      ok = true;
       await this.#speak(result.text);
     } catch (error) {
       this.#showError(error);
@@ -212,14 +256,34 @@ export class UI {
       this.busy = false;
       if (this.state === 'thinking') this.#setState('idle');
       this.#renderButtons();
+      this.#updateActions();
+      if (ok) this.#maybeListenAgain();
     }
+  }
+
+  async #askShorter() {
+    if (this.busy || !getApiKey()) return;
+    this.busy = true;
+    this.#setState('thinking');
+    this.#setStatus('Un segundo…');
+    this.#addTurn('user', 'Más corto');
+    await this.#ask({ text: 'Dime lo mismo pero en una sola frase corta, sin buscar de nuevo.', search: false });
+  }
+
+  async #askAgain() {
+    if (this.busy || !this.lastAudio) return;
+    this.busy = true;
+    this.#setState('thinking');
+    this.#setStatus('Te escucho de nuevo…');
+    this.#addTurn('user', 'No te entendí');
+    await this.#ask({ audioBase64: this.lastAudio, hint: 'No se entendió bien la primera vez. Escucha otra vez con cuidado y respóndeme.' });
   }
 
   async #speak(text) {
     this.#setState('speaking');
     this.#setStatus('Hablando…');
     try {
-      const voice = await this.gemini.speak(text);
+      const voice = await this.gemini.speak(stripLinks(text));
       await this.player.play(voice.blob);
       this.#renderButtons();
     } catch (error) {
@@ -229,28 +293,105 @@ export class UI {
     }
   }
 
+  // ---------- manos libres ----------
+
+  #setHandsFree(on, silent = false) {
+    this.handsFree = !!on;
+    writeFlag(HANDS_FREE_KEY, this.handsFree);
+    this.el.hands.setAttribute('aria-pressed', this.handsFree ? 'true' : 'false');
+    if (!silent) {
+      this.#setStatus(this.handsFree
+        ? 'Manos libres activado: después de contestar vuelvo a escuchar sola.'
+        : 'Manos libres desactivado.');
+    }
+    if (!this.handsFree) this.#clearListenTimer();
+  }
+
+  #maybeListenAgain() {
+    if (!this.handsFree || this.busy || this.errorLock) return;
+    if (document.visibilityState === 'hidden') return;
+    if (this.streak >= this.config.handsFree.maxTurnsInARow) {
+      this.streak = 0;
+      this.#setStatus('Corté el manos libres un rato. Toca el micrófono cuando quieras seguir.');
+      return;
+    }
+    this.#clearListenTimer();
+    this.listenTimer = setTimeout(() => {
+      this.streak += 1;
+      this.#startListening();
+    }, this.config.handsFree.pauseBeforeListeningMs);
+  }
+
+  #clearListenTimer() {
+    if (this.listenTimer) clearTimeout(this.listenTimer);
+    this.listenTimer = null;
+  }
+
+  // ---------- conversación guardada ----------
+
+  #restore() {
+    let restored = false;
+    try {
+      restored = this.conversation.load();
+    } catch (_) {
+      restored = false;
+    }
+    if (restored && this.conversation.turns.length) {
+      if (this.el.empty && this.el.empty.parentNode) this.el.empty.remove();
+      for (const turn of this.conversation.turns) {
+        if (turn.role === 'assistant') this.#addTurn('assistant', turn.text, { links: turn.links || [], searched: !!turn.searched }, false);
+        else if (turn.role === 'voice') this.#addTurn('voice', turn.text, {}, false);
+        else this.#addTurn('user', turn.text, {}, false);
+      }
+      this.#setStatus('Seguimos donde quedamos.');
+    } else {
+      const greeting = greetingFor(this.config, new Date());
+      this.#addTurn('assistant', greeting);
+      this.conversation.add('assistant', greeting);
+      this.#setStatus('Toca el micrófono y habla.');
+    }
+    this.#updateActions();
+  }
+
   // ---------- pantalla ----------
 
-  #addTurn(role, text) {
+  #addTurn(role, text, extra = {}, scroll = true) {
     if (this.el.empty && this.el.empty.parentNode) this.el.empty.remove();
     const div = document.createElement('div');
     div.className = 'turn ' + role;
+
     if (role === 'assistant') {
       const who = document.createElement('span');
       who.className = 'who';
       who.textContent = this.config.assistantName;
       div.appendChild(who);
       div.appendChild(document.createTextNode(text));
+      if (extra && extra.searched) {
+        const note = document.createElement('span');
+        note.className = 'searchNote';
+        note.textContent = 'Buscó en Google';
+        div.appendChild(note);
+      }
+      const links = (extra && extra.links) || [];
+      if (links.length) div.appendChild(buildLinks(links));
     } else {
       div.textContent = text;
     }
+
     this.el.log.appendChild(div);
-    this.el.log.scrollTop = this.el.log.scrollHeight;
+    if (scroll) this.el.log.scrollTop = this.el.log.scrollHeight;
     return div;
+  }
+
+  #updateActions() {
+    const hasReply = !!this.conversation.lastAssistant;
+    this.el.actions.hidden = !hasReply;
+    this.el.repeatAsk.hidden = !this.lastAudio;
   }
 
   #showError(error) {
     console.error('Error:', error);
+    this.errorLock = true;
     const message = friendlyError(error);
     this.#addTurn('error', message);
     this.#setStatus(message, true);
@@ -294,7 +435,8 @@ export class UI {
   #onPlayerState(state) {
     if (state === 'idle') {
       this.#setState('idle');
-      this.#setStatus('Toca el micrófono y habla.');
+      this.#setStatus(this.handsFree ? 'Te escucho…' : 'Toca el micrófono y habla.');
+      this.#maybeListenAgain();
     } else if (state === 'playing') {
       this.#setState('speaking');
       this.#setStatus('Hablando…');
@@ -350,7 +492,7 @@ export class UI {
     try {
       const result = await this.gemini.testKey();
       if (result.voice && result.voice.ok) {
-        this.#keyMessage('Funciona. La conversación y la voz están listas.', 'ok');
+        this.#keyMessage('Funciona. La conversación, la búsqueda y la voz están listas.', 'ok');
       } else {
         const detail = result.voice ? friendlyError(result.voice.error) : '';
         this.#keyMessage('La conversación funciona, pero la voz no. ' + detail, 'bad');
@@ -366,6 +508,58 @@ export class UI {
     this.el.keyMsg.textContent = text || '';
     this.el.keyMsg.className = 'keyMsg' + (kind ? ' ' + kind : '');
   }
+}
+
+// ---------- ayudantes ----------
+
+function buildLinks(links) {
+  const wrap = document.createElement('div');
+  wrap.className = 'links';
+  for (const link of links) {
+    const a = document.createElement('a');
+    a.className = 'linkChip';
+    a.href = link.url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = link.title || link.url;
+    const arrow = document.createElement('span');
+    arrow.className = 'arrow';
+    arrow.textContent = '↗';
+    a.appendChild(arrow);
+    wrap.appendChild(a);
+  }
+  return wrap;
+}
+
+function themeForHour(date = new Date()) {
+  const hour = date.getHours();
+  return hour >= 20 || hour < 7 ? 'night' : 'day';
+}
+
+function greetingFor(config, date = new Date()) {
+  const hour = date.getHours();
+  const list = hour < 12 ? config.greetings.morning : hour < 20 ? config.greetings.afternoon : config.greetings.evening;
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+function vibrate(ms) {
+  try {
+    if (navigator.vibrate) navigator.vibrate(ms);
+  } catch (_) { /* sin vibración */ }
+}
+
+function readFlag(name, fallback) {
+  try {
+    const raw = localStorage.getItem(name);
+    if (raw === null) return !!fallback;
+    return raw === '1';
+  } catch (_) {
+    return !!fallback;
+  }
+}
+
+function writeFlag(name, value) {
+  try { localStorage.setItem(name, value ? '1' : '0'); } catch (_) {}
 }
 
 function friendlyError(error) {

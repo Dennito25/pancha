@@ -23,6 +23,7 @@
       <h1 id="assistantName">Pancha</h1>
     </div>
     <div class="topActions">
+      <button id="handsBtn" class="iconBtn handsBtn" type="button" aria-pressed="false" aria-label="Modo manos libres" title="Manos libres">🎧</button>
       <button id="themeBtn" class="iconBtn" type="button" aria-label="Cambiar entre modo día y modo noche">◐</button>
       <button id="settingsBtn" class="iconBtn" type="button" aria-label="Configuración">⚙</button>
     </div>
@@ -34,6 +35,11 @@
       <p class="emptyText">Aprieta el micrófono y cuéntame cómo estás.</p>
     </div>
   </main>
+
+  <div id="replyActions" class="replyActions" hidden>
+    <button id="shorterBtn" class="miniAction" type="button">Más corto</button>
+    <button id="repeatAskBtn" class="miniAction" type="button">No te entendí</button>
+  </div>
 
   <p id="status" class="status" role="status">Toca el micrófono y habla.</p>
 
@@ -84,7 +90,7 @@
       <button id="clearChat" type="button" class="ghostBtn">Borrar la conversación</button>
       <button id="closeSettings" type="button" class="primaryBtn">Listo</button>
     </div>
-    <p class="hint small">Asistente: <strong id="nameInSettings">Pancha</strong> · voz Sulafat · etapa 1: conversación por voz</p>
+    <p class="hint small">Asistente: <strong id="nameInSettings">Pancha</strong> · voz Sulafat · conversación por voz con búsqueda en internet</p>
   </div>
 </section>
 
