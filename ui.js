@@ -89,6 +89,9 @@ export class UI {
       personaMsg: byId('personaMsg'),
       memorize: byId('memorizeBtn'),
       modeBadge: byId('modeBadge'),
+      appVersion: byId('appVersion'),
+      updateBtn: byId('updateBtn'),
+      updateMsg: byId('updateMsg'),
       modeBtns: Array.from(document.querySelectorAll('.modeBtn')),
       memoryInfo: byId('memoryInfo'),
       memoryHabla: byId('memoryHabla'),
@@ -111,6 +114,7 @@ export class UI {
     this.el.name.textContent = name;
     this.el.emptyName.textContent = name;
     this.el.nameInSettings.textContent = name;
+    if (this.el.appVersion) this.el.appVersion.textContent = this.config.appVersion || 'v?';
     document.title = name;
 
     applyTheme(getTheme() || themeForHour());
@@ -172,6 +176,7 @@ export class UI {
       this.el.keyInput.type = showing ? 'password' : 'text';
       this.el.keyShow.textContent = showing ? 'Ver' : 'Ocultar';
     });
+    if (this.el.updateBtn) this.el.updateBtn.addEventListener('click', () => this.#forceUpdate());
     this.el.clearChat.addEventListener('click', () => {
       this.conversation.clear();
       this.audioStore.clear();
@@ -212,6 +217,25 @@ export class UI {
     this.el.textInput.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') { event.preventDefault(); this.#sendTyped(); }
     });
+
+    // Si el service worker cambia a una versión nueva, la página se recarga una vez.
+    if ('serviceWorker' in navigator) {
+      const habiaControl = !!navigator.serviceWorker.controller;
+      // Pregunta al abrir si hay una versión nueva; así entra en la primera apertura.
+      navigator.serviceWorker.getRegistration()
+        .then((reg) => { if (reg) reg.update().catch(() => {}); })
+        .catch(() => {});
+      let recargando = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!habiaControl || recargando) return;
+        try {
+          if (sessionStorage.getItem('pancha.swReload') === '1') return;
+          sessionStorage.setItem('pancha.swReload', '1');
+        } catch (_) {}
+        recargando = true;
+        location.reload();
+      });
+    }
 
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && this.handsFree) this.#acquireWakeLock();
@@ -1071,6 +1095,28 @@ export class UI {
   #afterMemoryChange() {
     this.#refreshPrompt();
     this.#renderMemory();
+  }
+
+  // ---------- actualizar la app ----------
+
+  async #forceUpdate() {
+    if (this.el.updateMsg) {
+      this.el.updateMsg.textContent = 'Buscando la versión nueva…';
+      this.el.updateMsg.className = 'keyMsg';
+    }
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        for (const reg of regs) {
+          try { await reg.update(); } catch (_) {}
+        }
+      }
+      const keys = await caches.keys();
+      await Promise.all(keys.map((key) => caches.delete(key)));
+    } catch (_) {}
+    const url = new URL(location.href);
+    url.searchParams.set('v', String(Date.now()));
+    location.replace(url.toString());
   }
 
   // ---------- modos ----------
