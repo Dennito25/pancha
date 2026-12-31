@@ -12,6 +12,7 @@ import { buildSystemPrompt, getCustomPersonality, saveCustomPersonality, resetPe
 import { listNotes, listByKind, addNote, moveNote, removeNote, removeLastNote, clearNotes, totalChars } from './memory.js';
 
 const HANDS_FREE_KEY = 'pancha.handsFree';
+const MAX_AUDIO_PER_CHAT = 8;
 
 export class UI {
   constructor(config) {
@@ -40,6 +41,10 @@ export class UI {
     this.memorize = readFlag('pancha.memorize', false);
     this.lastUserText = '';
     this.voiceCache = new Map();
+    this.audioStore = new Map();
+    this.turnTexts = new Map();
+    this.turnSeq = 0;
+    this.playingTurnId = null;
     this.el = {};
   }
 
@@ -161,6 +166,10 @@ export class UI {
     });
     this.el.clearChat.addEventListener('click', () => {
       this.conversation.clear();
+      this.audioStore.clear();
+      this.turnTexts.clear();
+      this.voiceCache.clear();
+      this.playingTurnId = null;
       this.lastAudio = '';
       this.el.log.innerHTML = '';
       this.el.empty.hidden = false;
@@ -375,6 +384,191 @@ export class UI {
     await this.#ask({ text: text });
   }
 
+  // ---------- audio de cada mensaje ----------
+
+  #buildTurnActions(turnId) {
+    const bar = document.createElement('div');
+    bar.className = 'turnActions';
+
+    const listen = document.createElement('button');
+    listen.type = 'button';
+    listen.className = 'turnBtn play';
+    listen.setAttribute('aria-label', 'Escuchar de nuevo este mensaje');
+    listen.title = 'Escuchar de nuevo';
+    listen.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h3.2L12 4.6v14.8L7.2 15H4V9Z"/><path d="M15.4 8.4a5.2 5.2 0 0 1 0 7.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+    listen.addEventListener('click', (event) => { event.stopPropagation(); this.#replayTurn(turnId); });
+
+    const share = document.createElement('button');
+    share.type = 'button';
+    share.className = 'turnBtn file';
+    share.textContent = 'Compartir';
+    share.addEventListener('click', (event) => { event.stopPropagation(); this.#shareTurn(turnId); });
+
+    const down = document.createElement('button');
+    down.type = 'button';
+    down.className = 'turnBtn file';
+    down.textContent = 'Descargar';
+    down.addEventListener('click', (event) => { event.stopPropagation(); this.#downloadTurn(turnId); });
+
+    bar.appendChild(listen);
+    bar.appendChild(share);
+    bar.appendChild(down);
+    if (this.voiceMode === 'local') { share.hidden = true; down.hidden = true; }
+    return bar;
+  }
+
+  #fileNameFor(turnId, blob) {
+    const el = this.el.log.querySelector('[data-turn-id="' + turnId + '"]');
+    const at = Number((el && el.dataset.at) || Date.now());
+    const d = new Date(at);
+    const two = (n) => String(n).padStart(2, '0');
+    const stamp = d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + '-' + two(d.getHours()) + two(d.getMinutes());
+    const type = (blob && blob.type) || 'audio/wav';
+    const ext = /mpeg|mp3/.test(type) ? 'mp3' : /ogg/.test(type) ? 'ogg' : 'wav';
+    return 'pancha-' + stamp + '.' + ext;
+  }
+
+  // Saca el audio de un mensaje: del guardado, o lo regenera si ya se liberó.
+  async #ensureAudio(turnId) {
+    const stored = this.audioStore.get(turnId);
+    if (stored) return stored;
+    const text = this.turnTexts.get(turnId);
+    if (!text) return null;
+    const blob = await this.#generateAudio(stripLinks(text));
+    if (blob) this.#storeAudio(turnId, blob);
+    return blob;
+  }
+
+  async #generateAudio(text) {
+    const spoken = String(text || '').trim();
+    if (!spoken) return null;
+    const key = spoken.slice(0, 240);
+    const cached = this.voiceCache.get(key);
+    if (cached) return cached;
+    const voice = await this.gemini.speak(spoken);
+    if (this.voiceCache.size >= 12) this.voiceCache.clear();
+    this.voiceCache.set(key, voice.blob);
+    return voice.blob;
+  }
+
+  #storeAudio(turnId, blob) {
+    if (!blob) return;
+    this.audioStore.set(turnId, blob);
+    while (this.audioStore.size > MAX_AUDIO_PER_CHAT) {
+      const oldest = this.audioStore.keys().next().value;
+      if (oldest === undefined || oldest === turnId) break;
+      this.audioStore.delete(oldest);
+    }
+  }
+
+  #markPlaying(turnId, on) {
+    const el = this.el.log.querySelector('[data-turn-id="' + turnId + '"]');
+    if (el) el.classList.toggle('playing', !!on);
+  }
+
+  async #replayTurn(turnId) {
+    const text = this.turnTexts.get(turnId) || '';
+    if (!text) return;
+    if (this.player.isPlaying) this.player.stop();
+    this.#markPlaying(this.playingTurnId, false);
+    this.playingTurnId = turnId;
+
+    if (this.voiceMode === 'local') {
+      const chilean = findChileanVoice();
+      if (chilean) {
+        this.#markPlaying(turnId, true);
+        this.player.mode = 'local';
+        this.player.playText(stripLinks(text), chilean);
+        return;
+      }
+    }
+    const stored = this.audioStore.get(turnId);
+    if (stored) {
+      this.#markPlaying(turnId, true);
+      this.player.mode = 'natural';
+      await this.player.play(stored);
+      return;
+    }
+    this.#setStatus('Buscando la voz de ese mensaje…');
+    try {
+      const blob = await this.#ensureAudio(turnId);
+      if (!blob) throw new Error('sin audio');
+      this.#markPlaying(turnId, true);
+      this.player.mode = 'natural';
+      await this.player.play(blob);
+    } catch (error) {
+      this.#markPlaying(turnId, false);
+      this.#setStatus('No pude recuperar ese audio. Prueba de nuevo.', true);
+    }
+  }
+
+  async #shareTurn(turnId) {
+    if (this.voiceMode === 'local') return;
+    let blob = null;
+    try {
+      this.#setStatus('Preparando el audio…');
+      blob = await this.#ensureAudio(turnId);
+    } catch (_) {
+      blob = null;
+    }
+    if (!blob) {
+      this.#setStatus('No pude sacar el audio de ese mensaje.', true);
+      return;
+    }
+    const name = this.#fileNameFor(turnId, blob);
+    try {
+      const file = new File([blob], name, { type: blob.type || 'audio/wav' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: this.config.assistantName });
+        this.#setStatus('Listo, lo compartí.');
+        return;
+      }
+    } catch (error) {
+      if (error && error.name === 'AbortError') { this.#setStatus('Cancelaste.'); return; }
+    }
+    // Sin menú para compartir: se lo bajo y aviso.
+    this.#downloadBlob(blob, name);
+    this.#setStatus('Este navegador no tiene el menú de compartir: te lo bajé como ' + name + '.');
+  }
+
+  async #downloadTurn(turnId) {
+    if (this.voiceMode === 'local') return;
+    let blob = null;
+    try {
+      this.#setStatus('Preparando el audio…');
+      blob = await this.#ensureAudio(turnId);
+    } catch (_) {
+      blob = null;
+    }
+    if (!blob) {
+      this.#setStatus('No pude sacar el audio de ese mensaje.', true);
+      return;
+    }
+    const name = this.#fileNameFor(turnId, blob);
+    this.#downloadBlob(blob, name);
+    this.#setStatus('Bajando ' + name + '…');
+  }
+
+  #downloadBlob(blob, name) {
+    try {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 4000);
+    } catch (_) {
+      this.#setStatus('No pude bajar el audio.', true);
+    }
+  }
+
+  #updateFileButtons() {
+    const local = this.voiceMode === 'local';
+    for (const btn of this.el.log.querySelectorAll('.turnBtn.file')) btn.hidden = local;
+  }
+
   // ---------- conversación ----------
 
   async #ask(payload) {
@@ -396,10 +590,11 @@ export class UI {
       this.conversation.save();
       const extra = { links: result.links || [], searched: !!result.searched, degraded: !!result.degraded, searchSkipped: !!result.searchSkipped };
       this.conversation.add('assistant', result.text, extra);
-      this.#addTurn('assistant', result.text, extra);
+      const turnEl = this.#addTurn('assistant', result.text, extra);
+      const turnId = (turnEl && turnEl.dataset && turnEl.dataset.turnId) || '';
       if (result.degraded) this.#setStatus('Me demoré un poco, pero aquí estoy.');
       ok = true;
-      await this.#speak(result.text);
+      await this.#speak(result.text, turnId);
       if (wantsEnd) {
         this.#setHandsFree(false, true);
         this.#setStatus('Listo, cortamos. Toca el micrófono cuando quieras seguir.');
@@ -434,7 +629,7 @@ export class UI {
     await this.#ask({ audioBase64: this.lastAudio, hint: 'No se entendió bien la primera vez. Escucha otra vez con cuidado y respóndeme.' });
   }
 
-  async #speak(text) {
+  async #speak(text, turnId = '') {
     this.#setState('speaking');
     this.#setStatus('Hablando…');
     const spoken = stripLinks(text);
@@ -452,6 +647,9 @@ export class UI {
         if (this.voiceCache.size >= 12) this.voiceCache.clear();
         this.voiceCache.set(cacheKey, blob);
       }
+      if (turnId) this.#storeAudio(turnId, blob);
+      if (turnId) { this.playingTurnId = turnId; this.#markPlaying(turnId, true); }
+      this.player.mode = 'natural';
       await this.player.play(blob);
       this.#renderButtons();
     } catch (error) {
@@ -558,7 +756,7 @@ export class UI {
     if (restored && this.conversation.turns.length) {
       if (this.el.empty && this.el.empty.parentNode) this.el.empty.remove();
       for (const turn of this.conversation.turns) {
-        if (turn.role === 'assistant') this.#addTurn('assistant', turn.text, { links: turn.links || [], searched: !!turn.searched, degraded: !!turn.degraded, searchSkipped: !!turn.searchSkipped }, false);
+        if (turn.role === 'assistant') this.#addTurn('assistant', turn.text, { links: turn.links || [], searched: !!turn.searched, degraded: !!turn.degraded, searchSkipped: !!turn.searchSkipped, at: turn.at }, false);
         else if (turn.role === 'voice') this.#addTurn('voice', turn.text, {}, false);
         else this.#addTurn('user', turn.text, {}, false);
       }
@@ -580,6 +778,16 @@ export class UI {
     div.className = 'turn ' + role;
 
     if (role === 'assistant') {
+      const turnId = 't' + (++this.turnSeq);
+      div.dataset.turnId = turnId;
+      div.dataset.at = String((extra && extra.at) || Date.now());
+      this.turnTexts.set(turnId, String(text || ''));
+      div.classList.add('playable');
+      div.addEventListener('click', (event) => {
+        if (event.target && event.target.closest('button')) return;
+        this.#replayTurn(turnId);
+      });
+
       const who = document.createElement('span');
       who.className = 'who';
       who.textContent = this.config.assistantName;
@@ -605,6 +813,7 @@ export class UI {
       }
       const links = (extra && extra.links) || [];
       if (links.length) div.appendChild(buildLinks(links));
+      div.appendChild(this.#buildTurnActions(turnId));
     } else {
       div.textContent = text;
     }
@@ -699,6 +908,7 @@ export class UI {
     writeChoice('pancha.voiceMode', this.voiceMode);
     this.player.mode = this.voiceMode;
     this.#renderVoicePicker();
+    this.#updateFileButtons();
     if (this.voiceMode === 'local') {
       this.player.playText('Hola Denni, así me escucho con la voz del teléfono.');
     }

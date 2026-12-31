@@ -487,6 +487,7 @@ hr { border: none; border-top: 1px solid var(--line); margin: 20px 0 4px; }
   .micBtn { width: 160px; height: 160px; }
   .micBtn svg { width: 68px; height: 68px; }
   .sideBtn { padding: 18px 8px; }
+  .turnBtn { min-height: 40px; padding: 9px 15px; font-size: 0.84rem; }
 }
 
 /* ---- selector de voz ---- */
@@ -542,4 +543,24 @@ hr { border: none; border-top: 1px solid var(--line); margin: 20px 0 4px; }
   margin: 10px 0 0; padding: 10px 12px; border-radius: 12px;
   background: rgba(225, 75, 57, 0.12); color: var(--danger);
   border: 1px solid rgba(225, 75, 57, 0.35); font-size: 0.84rem;
+}
+
+/* ---- audio de cada mensaje ---- */
+.turn.assistant.playable { cursor: pointer; }
+.turn.assistant.playable.playing { box-shadow: 0 0 0 2px var(--accent); }
+.turnActions { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.turnBtn {
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--line); background: transparent;
+  color: var(--text-soft); border-radius: 999px;
+  padding: 8px 13px; min-height: 34px; font-size: 0.8rem; cursor: pointer;
+}
+.turnBtn svg { width: 15px; height: 15px; fill: currentColor; }
+.turnBtn.play { padding: 8px 11px; }
+.turnBtn:active { background: var(--line); }
+.turnBtn[hidden] { display: none; }
+
+@media (min-width: 760px) {
+  .turnBtn { min-height: 40px; padding: 9px 15px; font-size: 0.84rem; }
+  .turnBtn svg { width: 17px; height: 17px; }
 }
