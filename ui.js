@@ -8,6 +8,7 @@ import { stripLinks, looksLikeSearchRequest } from './search.js';
 import { VoiceListener, speechSupported } from './speech.js';
 import { findChileanVoice, voiceLabel, watchVoices } from './voice.js';
 import { searchWeb, contextBlock, probarBuscador } from './freesearch.js';
+import { claveDeMisCarreras, claveDesdeLink } from './mckey.js';
 import { getApiKey, saveApiKey, getTheme, setTheme, applyTheme, getSearchKey, saveSearchKey, keyTail } from './settings.js';
 import { MODES, MODE_ORDER, getMode, detectMode, DEFAULT_MODE } from './modes.js';
 import { parseRide, describeRide, ridePayload, sendRide, enqueue, getSyncKey, saveSyncKey, readQueue } from './rides.js';
@@ -168,7 +169,8 @@ export class UI {
     if (this.el.sos) this.el.sos.addEventListener('click', () => this.#emergency());
     if (this.el.mcKeySave) {
       this.el.mcKeySave.addEventListener('click', () => {
-        const ok = saveSyncKey(this.el.mcKeyInput.value);
+        const pegada = claveDesdeLink(this.el.mcKeyInput.value) || this.el.mcKeyInput.value;
+        const ok = saveSyncKey(pegada);
         this.el.mcKeyInput.value = '';
         if (this.el.mcKeyMsg) {
           this.el.mcKeyMsg.textContent = ok && getSyncKey()
@@ -183,6 +185,7 @@ export class UI {
       this.el.mcKeyMsg.textContent = 'Clave guardada (termina en ' + keyTail(getSyncKey()) + ').';
       this.el.mcKeyMsg.className = 'keyMsg ok';
     }
+    this.#tomarClaveDeMisCarreras().catch(() => {});
     if (this.el.fluidToggle) {
       this.el.fluidToggle.checked = this.fluid;
       this.el.fluidToggle.addEventListener('change', () => this.#setFluid(this.el.fluidToggle.checked));
@@ -1727,6 +1730,17 @@ export class UI {
     if (changed) this.#afterMemoryChange();
     out = out.replace(/\n{3,}/g, '\n\n').trim();
     return { text: out || 'Listo.' };
+  }
+
+  async #tomarClaveDeMisCarreras() {
+    if (getSyncKey()) return;
+    const clave = await claveDeMisCarreras();
+    if (!clave) return;
+    saveSyncKey(clave);
+    if (this.el.mcKeyMsg) {
+      this.el.mcKeyMsg.textContent = 'Clave tomada sola de Mis Carreras (termina en ' + keyTail(clave) + ').';
+      this.el.mcKeyMsg.className = 'keyMsg ok';
+    }
   }
 
   #openSettings(message = '') {

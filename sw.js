@@ -3,7 +3,7 @@
 // nueva entra en la primera apertura. Lo guardado queda solo para cuando no hay señal.
 // Las llamadas a Google no se tocan.
 
-const CACHE = 'pancha-v35';
+const CACHE = 'pancha-v36';
 const FILES = [
   './',
   './index.html',
@@ -15,6 +15,7 @@ const FILES = [
   './conversation.js',
   './search.js',
   './freesearch.js',
+  './mckey.js',
   './speech.js',
   './voice.js',
   './modes.js',
