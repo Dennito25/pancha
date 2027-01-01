@@ -7,8 +7,8 @@ import { Conversation } from './conversation.js';
 import { stripLinks, looksLikeSearchRequest } from './search.js';
 import { VoiceListener, speechSupported } from './speech.js';
 import { findChileanVoice, voiceLabel, watchVoices } from './voice.js';
-import { searchWeb, contextBlock } from './freesearch.js';
-import { getApiKey, saveApiKey, getTheme, setTheme, applyTheme, getSearchKey, saveSearchKey } from './settings.js';
+import { searchWeb, contextBlock, probarBuscador } from './freesearch.js';
+import { getApiKey, saveApiKey, getTheme, setTheme, applyTheme, getSearchKey, saveSearchKey, keyTail } from './settings.js';
 import { MODES, MODE_ORDER, getMode, detectMode, DEFAULT_MODE } from './modes.js';
 import { parseRide, describeRide, ridePayload, sendRide, enqueue, getSyncKey, saveSyncKey, readQueue } from './rides.js';
 import { buildSystemPrompt, getCustomPersonality, saveCustomPersonality, resetPersonality, DEFAULT_PERSONALITY } from './personality.js';
@@ -89,6 +89,7 @@ export class UI {
       searchKeyInput: byId('searchKeyInput'),
       searchKeySave: byId('searchKeySave'),
       searchKeyMsg: byId('searchKeyMsg'),
+      searchKeyTest: byId('searchKeyTest'),
       keyMsg: byId('keyMsg'),
       clearChat: byId('clearChat'),
       closeSettings: byId('closeSettings'),
@@ -170,11 +171,17 @@ export class UI {
         const ok = saveSyncKey(this.el.mcKeyInput.value);
         this.el.mcKeyInput.value = '';
         if (this.el.mcKeyMsg) {
-          this.el.mcKeyMsg.textContent = ok && getSyncKey() ? 'Clave guardada. Desde ahora anoto las carreras en la planilla.' : 'No pude guardarla.';
+          this.el.mcKeyMsg.textContent = ok && getSyncKey()
+            ? 'Clave guardada (termina en ' + keyTail(getSyncKey()) + '). Desde ahora anoto las carreras en la planilla.'
+            : 'No pude guardarla.';
           this.el.mcKeyMsg.className = 'keyMsg ' + (ok && getSyncKey() ? 'ok' : 'bad');
         }
         this.#setStatus(ok && getSyncKey() ? 'Clave de Mis Carreras guardada.' : 'No pude guardar la clave.', !(ok && getSyncKey()));
       });
+    }
+    if (this.el.mcKeyMsg && getSyncKey()) {
+      this.el.mcKeyMsg.textContent = 'Clave guardada (termina en ' + keyTail(getSyncKey()) + ').';
+      this.el.mcKeyMsg.className = 'keyMsg ok';
     }
     if (this.el.fluidToggle) {
       this.el.fluidToggle.checked = this.fluid;
@@ -227,9 +234,10 @@ export class UI {
     if (this.el.pingBtn) this.el.pingBtn.addEventListener('click', () => this.#pingConnection());
     if (this.el.searchKeySave) {
       this.el.searchKeySave.addEventListener('click', () => this.#saveSearchKeyFromSheet());
+      if (this.el.searchKeyTest) this.el.searchKeyTest.addEventListener('click', () => this.#probarBuscador());
       const guardada = getSearchKey();
       if (guardada) this.el.searchKeyInput.value = guardada;
-      this.#searchKeyMessage(guardada ? 'Buscador conectado.' : 'Sin buscador: solo Wikipedia y DuckDuckGo.', guardada ? 'ok' : '');
+      this.#pintarEstadoBuscador(guardada);
     }
     window.addEventListener('offline', () => this.#setStatus('Se cortó la conexión. Revisa el wifi o los datos.', true));
     window.addEventListener('online', () => this.#setStatus('Volvió la conexión.'));
@@ -1814,13 +1822,46 @@ export class UI {
     }
   }
 
-  #saveSearchKeyFromSheet() {
-    const clave = (this.el.searchKeyInput.value || '').trim();
-    saveSearchKey(clave);
-    if (clave) {
-      this.#searchKeyMessage('Buscador guardado. Se usa solo cuando hace falta.', 'ok');
+  #pintarEstadoBuscador(clave) {
+    const guardada = clave === undefined ? getSearchKey() : clave;
+    if (guardada) {
+      this.#searchKeyMessage('Buscador conectado (termina en ' + keyTail(guardada) + ').', 'ok');
     } else {
-      this.#searchKeyMessage('Buscador quitado. La búsqueda sigue con Wikipedia y DuckDuckGo.', '');
+      this.#searchKeyMessage('Sin buscador: solo Wikipedia y DuckDuckGo.', '');
+    }
+  }
+
+  #saveSearchKeyFromSheet() {
+    const clave = (this.el.searchKeyInput.value || '');
+    saveSearchKey(clave);
+    const guardada = getSearchKey();
+    this.el.searchKeyInput.value = guardada;
+    this.#pintarEstadoBuscador(guardada);
+  }
+
+  async #probarBuscador() {
+    const clave = getSearchKey();
+    if (!clave) {
+      this.#searchKeyMessage('Primero pega la clave y aprieta Guardar.', 'bad');
+      return;
+    }
+    this.#searchKeyMessage('Probando el buscador…', '');
+    if (this.el.searchKeyTest) this.el.searchKeyTest.disabled = true;
+    try {
+      const r = await probarBuscador(clave);
+      if (r.ok && r.n > 0) {
+        this.#searchKeyMessage('El buscador contestó: ' + r.n + ' resultados. Todo bien (clave termina en ' + keyTail(clave) + ').', 'ok');
+      } else if (r.ok) {
+        this.#searchKeyMessage('El buscador contestó pero sin resultados. Revisa que la clave sea la de serper.dev.', 'bad');
+      } else if (r.motivo === 'clave') {
+        this.#searchKeyMessage('El buscador rechazó la clave (HTTP ' + r.status + '). Cópiala de nuevo desde serper.dev.', 'bad');
+      } else if (r.motivo === 'sin-cupo') {
+        this.#searchKeyMessage('El buscador no tiene cupo (HTTP ' + r.status + ').', 'bad');
+      } else {
+        this.#searchKeyMessage('No llegué al buscador. Revisa la conexión e intenta de nuevo.', 'bad');
+      }
+    } finally {
+      if (this.el.searchKeyTest) this.el.searchKeyTest.disabled = false;
     }
   }
 

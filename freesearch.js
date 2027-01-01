@@ -127,7 +127,48 @@ async function buscarSerper(consulta, clave, signal) {
 
 // ¿La pregunta pide un dato que cambia con los días? Ahí conviene el buscador de verdad.
 export function needsFreshResults(consulta) {
-  return /\b(hoy|ahora|ayer|mañana|manana|estos días|estos dias|último|ultimo|última|ultima|precio|cuánto está|cuanto esta|cuánto sale|cuanto sale|a cómo|a como|dólar|dolar|clima|tiempo|temperatura|noticias|resultado|partido|cotización|cotizacion)\b/i.test(String(consulta || ''));
+  return /\b(hoy|ahora|ayer|mañana|manana|estos días|estos dias|último|ultimo|última|ultima|precio|cuánto está|cuanto esta|cuánto sale|cuanto sale|a cómo|a como|dólar|dolar|clima|tiempo|temperatura|noticias|resultado|partido|cotización|cotizacion|google|internet|busca en)\b/i.test(String(consulta || ''));
+}
+
+// Palabras que no dicen nada para saber si un resultado sirve.
+const VACIAS = new Set(['para', 'como', 'cuando', 'donde', 'este', 'esta', 'esto', 'estos', 'estas',
+  'esos', 'esas', 'sale', 'cuesta', 'saber', 'quiero', 'quieres', 'puedes', 'tiene', 'tengo', 'tienes',
+  'sobre', 'desde', 'entre', 'hola', 'pancha', 'busca', 'buscar', 'buscame', 'averigua', 'dime',
+  'cuanto', 'cuanta', 'hoy', 'ahora', 'quien', 'quienes', 'cual', 'cuales', 'porque', 'hacer',
+  'mucho', 'poco', 'cosa', 'cosas', 'algo', 'nada', 'otra', 'otro']);
+
+const sinTildes = (texto) => String(texto || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+export function queryTerms(consulta) {
+  return sinTildes(consulta)
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !VACIAS.has(w));
+}
+
+// ¿El resultado habla de lo que se preguntó? Si no comparte palabras con la
+// pregunta, no sirve: mejor no citarlo.
+export function relevantes(items, consulta) {
+  const terminos = queryTerms(consulta);
+  if (!terminos.length) return items;
+  const minimo = terminos.length >= 2 ? 2 : 1;
+  return items.filter((item) => {
+    const texto = sinTildes((item.title || '') + ' ' + (item.snippet || ''));
+    const aciertos = terminos.filter((w) => texto.includes(w)).length;
+    return aciertos >= minimo;
+  });
+}
+
+// Prueba del buscador de verdad: una sola consulta y el veredicto.
+export async function probarBuscador(clave) {
+  const limpia = String(clave || '').trim();
+  if (!limpia) return { ok: false, motivo: 'sin-clave' };
+  try {
+    const items = await buscarSerper('precio del dólar hoy en Chile', limpia);
+    return { ok: true, n: items.length };
+  } catch (error) {
+    return { ok: false, motivo: (error && error.motivo) || 'red', status: (error && error.status) || 0 };
+  }
 }
 
 /**
@@ -139,49 +180,64 @@ export async function searchWeb(consulta, { signal = null, searchKey = '' } = {}
   const limpio = String(consulta || '').trim();
   if (!limpio) return { items: [], source: '', reason: 'vacio' };
 
-  let items = [];
-  let falloRed = 0;
-  let intentos = 0;
-
-  intentos += 1;
-  try { items = await buscarWikipedia(limpio, signal); } catch (_) { falloRed += 1; }
-
-  // DuckDuckGo también aporta cuando Wikipedia trae pocos datos: entre las dos
-  // fuentes se juntan hasta cuatro datos con su link.
-  if (items.length < 4) {
-    intentos += 1;
-    try {
-      const ddg = await buscarDuckDuckGo(limpio, signal);
-      const vistos = new Set(items.map((i) => i.url));
-      for (const item of ddg) if (!item.url || !vistos.has(item.url)) items.push(item);
-    } catch (_) { falloRed += 1; }
-  }
-
-  items = items.filter((i) => i.snippet).slice(0, 4);
-  let reason = items.length ? 'ok' : (falloRed === intentos ? 'red' : 'vacio');
-  let provider = items.length ? items[0].source : '';
-
-  // Buscador de verdad: solo si hay clave y (no encontraron nada o el dato es del día).
   const clave = String(searchKey || '').trim();
-  if (clave && (!items.length || needsFreshResults(limpio))) {
+  let items = [];
+  let provider = '';
+  let reason = '';
+  let falloBuscador = '';
+
+  // Con clave, el buscador de verdad va primero: si él pidió buscar, busca en Google.
+  if (clave) {
     try {
-      const deGoogle = await buscarSerper(limpio, clave, signal);
-      if (deGoogle.length) {
-        const vistos = new Set(deGoogle.map((i) => i.url));
-        items = deGoogle.concat(items.filter((i) => !i.url || !vistos.has(i.url))).slice(0, 4);
-        provider = 'Google (Serper)';
-        reason = 'ok';
-      }
+      items = await buscarSerper(limpio, clave, signal);
+      if (items.length) { provider = 'Google (Serper)'; reason = 'ok'; }
+      else reason = 'vacio';
     } catch (error) {
-      // Si el buscador falla, queda lo que haya de las fuentes gratis.
-      if (!items.length) {
-        reason = (error && error.motivo) ? error.motivo : 'red';
-        provider = '';
-      }
+      falloBuscador = (error && error.motivo) ? error.motivo : 'red';
     }
   }
 
-  return { items, source: provider, reason };
+  // Sin clave (o si el buscador no dio nada), las fuentes gratis.
+  if (!items.length) {
+    let falloRed = 0;
+    let intentos = 0;
+    let gratis = [];
+    intentos += 1;
+    try { gratis = await buscarWikipedia(limpio, signal); } catch (_) { falloRed += 1; }
+    if (gratis.length < 4) {
+      intentos += 1;
+      try {
+        const ddg = await buscarDuckDuckGo(limpio, signal);
+        const vistos = new Set(gratis.map((i) => i.url));
+        for (const item of ddg) if (!item.url || !vistos.has(item.url)) gratis.push(item);
+      } catch (_) { falloRed += 1; }
+    }
+    gratis = relevantes(gratis.filter((i) => i.snippet), limpio);
+    if (gratis.length) {
+      items = gratis;
+      provider = gratis[0].source;
+      reason = 'ok';
+    } else if (clave && !falloBuscador) {
+      // Las fuentes gratis no trajeron nada que sirva: se busca en Google.
+      try {
+        const deGoogle = await buscarSerper(limpio, clave, signal);
+        if (deGoogle.length) {
+          items = deGoogle;
+          provider = 'Google (Serper)';
+          reason = 'ok';
+        } else {
+          reason = 'vacio';
+        }
+      } catch (error) {
+        reason = (error && error.motivo) ? error.motivo : 'red';
+      }
+    } else {
+      // Se informa primero el problema del buscador, que es el que él puede arreglar.
+      reason = falloBuscador || (falloRed === intentos ? 'red' : 'vacio');
+    }
+  }
+
+  return { items: items.slice(0, 4), source: provider, reason };
 }
 
 // Texto que se le pasa al modelo con lo encontrado, bien marcado y con la fuente.
